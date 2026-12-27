@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.10",
-  "size": 1107076,
-  "sha256": "92372d3810d7ca49cad05f60415718c0ed07d4d23fef740aa6f459c19ea232f2",
+  "version": "2026.12.27.11",
+  "size": 1113675,
+  "sha256": "894e86070133d08283b33aa0fa5da1e2cb961d9b5b63bf2a5b9dc57eb86b08f5",
   "bundle": "TochnayaNauka.html",
-  "notes": "ИИ решатель принимает фотографии задач (камера/галерея, модель со зрением) + пример sopromatu.net",
+  "notes": "Контрольная задача для проверки ИИ по сопромату: эталонные реакции, эпюры Q и M, автопроверка в приложении",
   "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
