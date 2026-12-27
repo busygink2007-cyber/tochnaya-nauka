@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.7",
-  "size": 1040156,
-  "sha256": "4b675da00f35d6b8b5c976e59fdb6251c3e3b3506d35b4a129c4635119b5ef75",
+  "version": "2026.12.27.8",
+  "size": 1078140,
+  "sha256": "8fa39ffa1c493399bb112ca56eda764cb861db19e94a923d6b38681d23753cdd",
   "bundle": "TochnayaNauka.html",
-  "notes": "Отдельное окно приложения на Windows (без вкладок браузера)",
+  "notes": "Новая вкладка «ИИ решатель»: офлайн-разбор всех 8 предметов + внешний ИИ по вашему ключу",
   "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
