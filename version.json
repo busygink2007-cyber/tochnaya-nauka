@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.12",
-  "size": 1119411,
-  "sha256": "96625bba3155ea19f0aa2f77708a3417bc08c63395b9827ecd7756ccb5ee4ef5",
+  "version": "2026.12.27.13",
+  "size": 1123871,
+  "sha256": "8cd62688ba1c415f6c75a336e5d2c65cae2cff59ad2bc0d741a4b65ffb897aea",
   "bundle": "TochnayaNauka.html",
-  "notes": "Обучен офлайн-разбор сопромата: 11/11 формулировок балок, проверка ИИ 7/7",
+  "notes": "Уведомление о новой нескачанной версии внутри приложения + автообновление раз в 2 часа",
   "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
