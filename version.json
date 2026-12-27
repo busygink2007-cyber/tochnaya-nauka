@@ -3,5 +3,6 @@
   "size": 1039886,
   "sha256": "b8d490d48449572a15fc926cae09815b576c0fb760f34bd89aef0912bc6e390b",
   "bundle": "TochnayaNauka.html",
-  "notes": "Постоянный канал обновлений GitHub; эпюры во всех вкладках"
+  "notes": "Постоянный канал обновлений GitHub; эпюры во всех вкладках",
+  "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
