@@ -359,11 +359,13 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
    ========================================================================== */
 (function (root) {
   'use strict';
-  const APP_VERSION = '2026.12.27.12';
+  const APP_VERSION = '2026.12.27.13';
   const DEFAULT_BASE = 'https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/';
   const K_URL = 'es-update-url';
   const K_CACHE_VER = 'es-update-cache-ver';
   const K_LAST_CHECK = 'es-update-last-check';
+  const K_DISMISSED = 'es-update-dismissed';
+  const CHECK_INTERVAL = 2 * 3600 * 1000; // автообновление раз в 2 часа
   const MAX_BYTES = 12 * 1024 * 1024;
 
   function lsGet(k) { try { return root.localStorage.getItem(k); } catch (e) { return null; } }
@@ -484,6 +486,9 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     message: '',
     notes: '',
     remoteSize: 0,
+    downloaded: false,
+    pendingError: '',
+    dismissed: lsGet(K_DISMISSED) || '',
     listeners: []
   };
   function emit() { STATE.listeners.forEach(fn => { try { fn(STATE); } catch (e) {} }); }
@@ -510,10 +515,12 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
           emit();
           return { updated: false, status: 'up-to-date', version: APP_VERSION };
         }
+        STATE.status = 'available';
+        STATE.downloaded = false;
+        STATE.pendingError = '';
+        STATE.message = 'Доступна версия ' + ver + ' — ещё не скачана';
+        emit(); // уведомление появляется сразу, до начала скачивания
         if (!options.download) {
-          STATE.status = 'available';
-          STATE.message = 'Доступна версия ' + ver;
-          emit();
           return { updated: false, status: 'available', version: ver, notes: STATE.notes };
         }
         return fetchText(bundleURL(base, meta.bundle || meta.url), 30000)
@@ -524,22 +531,45 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
                 throw new Error('Контрольная сумма не совпала');
               }
               return saveCache(ver, html, STATE.notes).then(() => {
+                STATE.downloaded = true;
                 STATE.status = 'available';
                 STATE.message = 'Загружена версия ' + ver;
                 emit();
                 if (options.apply !== false) {
                   STATE.status = 'applying';
                   emit();
-                  applyHTML(html, ver);
+                  const ok = applyHTML(html, ver);
+                  if (!ok) {
+                    STATE.downloaded = false;
+                    STATE.pendingError = 'Не удалось применить сборку';
+                    STATE.status = 'available';
+                    STATE.message = 'Версия ' + ver + ' скачана, но не применена';
+                    emit();
+                  }
                 }
                 return { updated: true, version: ver, notes: STATE.notes };
               });
             });
+          })
+          .catch(dlErr => {
+            STATE.status = 'available';
+            STATE.downloaded = false;
+            STATE.pendingError = dlErr.message || String(dlErr);
+            STATE.message = 'Доступна версия ' + ver + ', но не скачана (' + STATE.pendingError + ')';
+            emit();
+            return { updated: false, status: 'available', version: ver, notes: STATE.notes, downloadError: STATE.pendingError };
           });
       })
       .catch(err => {
-        STATE.status = 'error';
-        STATE.message = options.silent ? 'Офлайн-режим' : ('Не удалось проверить: ' + (err.message || err));
+        if (cmpVersion(STATE.latest, APP_VERSION) > 0) {
+          STATE.status = 'available';
+          STATE.downloaded = false;
+          STATE.pendingError = err.message || String(err);
+          STATE.message = 'Доступна версия ' + STATE.latest + ', но не скачана (' + STATE.pendingError + ')';
+        } else {
+          STATE.status = 'error';
+          STATE.message = options.silent ? 'Офлайн-режим' : ('Не удалось проверить: ' + (err.message || err));
+        }
         emit();
         return { updated: false, status: 'error', error: err.message || String(err) };
       });
@@ -561,7 +591,13 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       '.es-up-panel .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}',
       '.es-up-panel button{padding:7px 11px;border-radius:8px;border:1px solid var(--border,#dfe4ee);background:var(--bg,#fff);color:var(--text,#0f172a);cursor:pointer;font:600 12px system-ui,sans-serif}',
       '.es-up-panel button.primary{background:var(--accent,#4f46e5);color:#fff;border-color:transparent}',
-      '.es-up-panel .small{font-size:11px;opacity:.7}'
+      '.es-up-panel .small{font-size:11px;opacity:.7}',
+      '.es-up-banner{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10001;width:min(520px,calc(100vw - 24px));background:var(--surface,#fff);color:var(--text,#0f172a);border:1px solid var(--border,#dfe4ee);border-left:4px solid var(--accent,#4f46e5);border-radius:12px;padding:10px 13px;box-shadow:0 12px 38px rgba(15,23,42,.24);font:13px/1.4 system-ui,sans-serif;display:none;align-items:center;gap:10px;flex-wrap:wrap}',
+      '.es-up-banner b{display:block;font-size:13px}',
+      '.es-up-banner .es-up-small{font-size:11px;opacity:.75}',
+      '.es-up-banner .es-up-actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}',
+      '.es-up-banner button{padding:6px 10px;border-radius:8px;border:1px solid var(--border,#dfe4ee);background:var(--bg,#fff);color:var(--text,#0f172a);cursor:pointer;font:600 12px system-ui,sans-serif}',
+      '.es-up-banner button.primary{background:var(--accent,#4f46e5);color:#fff;border-color:transparent}'
     ].join('\n');
     document.head.appendChild(css);
     const panel = document.createElement('div');
@@ -574,8 +610,12 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       '<button id="es-up-save" class="primary">Сохранить и проверить</button>' +
       '<button id="es-up-now">Проверить сейчас</button>' +
       '<button id="es-up-close">Закрыть</button></div>' +
-      '<p class="small">Приложение работает офлайн; обновление подтягивается автоматически при запуске, если есть интернет.</p>';
+      '<p class="small">Приложение работает офлайн; проверка и автообновление выполняются при запуске и каждые 2 часа, если есть интернет.</p>';
     document.body.appendChild(panel);
+    const banner = document.createElement('div');
+    banner.className = 'es-up-banner';
+    banner.id = 'es-update-banner';
+    document.body.appendChild(banner);
     const fab = document.createElement('button');
     fab.className = 'es-up-fab';
     fab.id = 'es-update-fab';
@@ -599,20 +639,45 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     } catch (e) {}
   }
   function render(st) {
+    const banner = root.document && root.document.getElementById('es-update-banner');
     const fab = root.document && root.document.getElementById('es-update-fab');
     const info = root.document && root.document.getElementById('es-up-info');
     const inp = root.document && root.document.getElementById('es-up-url');
     if (inp && document.activeElement !== inp) inp.value = baseURL();
     if (fab) {
-      const isNew = st.status === 'available';
-      fab.innerHTML = '<span class="es-up-dot' + (isNew ? ' new' : '') + '"></span> v' + st.current + (isNew ? ' · обновление' : '');
+      const isNew = st.status === 'available' && !st.downloaded;
+      fab.innerHTML = '<span class="es-up-dot' + (isNew ? ' new' : '') + '"></span> v' + st.current + (isNew ? ' · не скачано' : '');
+    }
+    const pending = cmpVersion(st.latest, st.current) > 0 &&
+      st.status === 'available' && !st.downloaded && st.dismissed !== st.latest;
+    if (banner) {
+      if (pending) {
+        banner.style.display = 'flex';
+        banner.innerHTML = '<div><b>Доступна новая версия ' + st.latest + ' — она ещё не скачана</b>' +
+          '<span class="es-up-small">' + (st.notes || st.message || '').replace(/</g, '&lt;').slice(0, 160) + '</span></div>' +
+          '<div class="es-up-actions">' +
+          '<button id="es-up-banner-dl" class="primary">Скачать и обновить</button>' +
+          '<button id="es-up-banner-later">Позже</button></div>';
+        const dl = root.document.getElementById('es-up-banner-dl');
+        if (dl) dl.onclick = () => {
+          lsSet(K_DISMISSED, '');
+          STATE.dismissed = '';
+          check({ download: true, silent: false });
+        };
+        const later = root.document.getElementById('es-up-banner-later');
+        if (later) later.onclick = () => {
+          lsSet(K_DISMISSED, st.latest);
+          STATE.dismissed = st.latest;
+          render(STATE);
+        };
+      } else banner.style.display = 'none';
     }
     if (info) {
       info.innerHTML = '<p><b>Текущая версия:</b> ' + st.current + '</p>' +
         '<p><b>На сервере:</b> ' + (st.latest || '—') + '</p>' +
         '<p>' + (st.message || '') + '</p>' +
         (st.notes ? '<p class="small">' + st.notes.replace(/</g, '&lt;') + '</p>' : '') +
-        (st.status === 'available' ? '<div class="row"><button class="primary" id="es-up-apply">Установить версию ' + st.latest + '</button></div>' : '');
+        (st.status === 'available' ? '<div class="row"><button class="primary" id="es-up-apply">' + (st.downloaded ? 'Применить версию ' : 'Скачать версию ') + st.latest + '</button></div>' : '');
       const btn = root.document.getElementById('es-up-apply');
       if (btn) btn.onclick = () => check({ download: true, silent: false });
     }
@@ -628,8 +693,14 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     // 1. Мгновенно применяем уже скачанную новую сборку из кэша
     loadCache().then(rec => {
       if (rec && rec.html && cmpVersion(rec.version, APP_VERSION) > 0 && validBundle(rec.html)) {
-        applyHTML(rec.html, rec.version);
-        return true;
+        const ok = applyHTML(rec.html, rec.version);
+        if (!ok) {
+          STATE.latest = rec.version;
+          STATE.status = 'available';
+          STATE.downloaded = false;
+          STATE.message = 'Доступна версия ' + rec.version + ', но не применена';
+        }
+        return ok;
       }
       return false;
     }).then(applied => {
@@ -639,7 +710,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       const last = Number(lsGet(K_LAST_CHECK) || 0);
       if (Date.now() - last > 600000) check({ download: true, silent: true });
       else emit();
-      if (root.setInterval) root.setInterval(() => check({ download: true, silent: true }), 6 * 3600 * 1000);
+      if (root.setInterval) root.setInterval(() => check({ download: true, silent: true }), CHECK_INTERVAL);
       root.addEventListener && root.addEventListener('online', () => check({ download: true, silent: true }));
     });
   }
