@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.15",
-  "size": 1144688,
-  "sha256": "2dde2666432e1a2e4d42de3bb77d168088d902c87aaee64bee55dbaa9d6fe518",
+  "version": "2026.12.27.16",
+  "size": 1236541,
+  "sha256": "6911c196257f64401fcb92fa8f20753eeee00e5d8b7356adc269e0ac1e337fcb",
   "bundle": "TochnayaNauka.html",
-  "notes": "Автообновление каждые 10 минут + уведомление о новой нескачанной версии",
+  "notes": "Добавлен предмет «Техническая механика»: 44 формулы, 5 движков, 8 задач каталога, распознавание в ИИ",
   "updateBase": "https://busygink2007-cyber.github.io/tochnaya-nauka/"
 }
