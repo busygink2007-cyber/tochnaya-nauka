@@ -382,13 +382,13 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
    ========================================================================== */
 (function (root) {
   'use strict';
-  const APP_VERSION = '2026.12.27.14';
+  const APP_VERSION = '2026.12.27.15';
   const DEFAULT_BASE = 'https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/';
   const K_URL = 'es-update-url';
   const K_CACHE_VER = 'es-update-cache-ver';
   const K_LAST_CHECK = 'es-update-last-check';
   const K_DISMISSED = 'es-update-dismissed';
-  const CHECK_INTERVAL = 2 * 3600 * 1000; // автообновление раз в 2 часа
+  const CHECK_INTERVAL = 10 * 60 * 1000; // автообновление каждые 10 минут
   const MAX_BYTES = 12 * 1024 * 1024;
 
   function lsGet(k) { try { return root.localStorage.getItem(k); } catch (e) { return null; } }
@@ -633,7 +633,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       '<button id="es-up-save" class="primary">Сохранить и проверить</button>' +
       '<button id="es-up-now">Проверить сейчас</button>' +
       '<button id="es-up-close">Закрыть</button></div>' +
-      '<p class="small">Приложение работает офлайн; проверка и автообновление выполняются при запуске и каждые 2 часа, если есть интернет.</p>';
+      '<p class="small">Приложение работает офлайн; проверка и автообновление выполняются при запуске и каждые 10 минут, если есть интернет.</p>';
     document.body.appendChild(panel);
     const banner = document.createElement('div');
     banner.className = 'es-up-banner';
@@ -731,7 +731,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       buildUI();
       // 2. Автоматическая проверка при запуске (не чаще раза в 10 минут)
       const last = Number(lsGet(K_LAST_CHECK) || 0);
-      if (Date.now() - last > 600000) check({ download: true, silent: true });
+      if (Date.now() - last > CHECK_INTERVAL) check({ download: true, silent: true });
       else emit();
       if (root.setInterval) root.setInterval(() => check({ download: true, silent: true }), CHECK_INTERVAL);
       root.addEventListener && root.addEventListener('online', () => check({ download: true, silent: true }));
