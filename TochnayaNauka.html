@@ -359,7 +359,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
    ========================================================================== */
 (function (root) {
   'use strict';
-  const APP_VERSION = '2026.12.27.10';
+  const APP_VERSION = '2026.12.27.11';
   const DEFAULT_BASE = 'https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/';
   const K_URL = 'es-update-url';
   const K_CACHE_VER = 'es-update-cache-ver';
@@ -4759,11 +4759,55 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
   }
   function nums(vals) { return vals.map(x => x.value); }
 
+  /* Разбор условия общей балки с несколькими нагрузками (формат sopromatu.net) */
+  function parseBeamTask(raw) {
+    const t = String(raw || '').toLowerCase().replace(/ё/g, 'е');
+    const N = '(-?\\d+(?:[.,]\\d+)?)';
+    const scheme = has(t, /заделка\s+слева/) ? 'fixed-left'
+      : has(t, /заделка\s+справа/) ? 'fixed-right'
+      : has(t, /двухконсольн/) ? 'double-overhang'
+      : has(t, /консол[а-яё]*\s+слева/) ? 'simple-left'
+      : has(t, /консол[а-яё]*\s+справа/) ? 'simple-right' : 'simple';
+    let L = '', xA = '0', xB = '';
+    const mL = new RegExp('(?:длин[а-я]*\\s+балки|\\bl\\b)\\s*(?:[=:]\\s*)?' + N + '\\s*м').exec(t);
+    if (mL) L = mL[1].replace(',', '.');
+    const mSup = new RegExp('опор[а-я]*\\s*(?:на|в)\\s*x\\s*=\\s*' + N + '\\s*(?:и|до)\\s*x\\s*=\\s*' + N).exec(t);
+    if (mSup) { xA = mSup[1].replace(',', '.'); xB = mSup[2].replace(',', '.'); }
+    if (!xB) xB = L;
+    const qs = [];
+    const qRe = new RegExp('распредел[а-я]*\\s+нагрузк[а-я]*[^.]{0,40}?' + N + '\\s*кн\\s*/\\s*м[^.]{0,90}?(?:от\\s*' + N + '\\s*до\\s*' + N + '|на\\s+участке\\s*\\[?' + N + '\\s*[-–]\\s*' + N + '\\]?)', 'g');
+    let m;
+    while ((m = qRe.exec(t)) !== null) {
+      let v = num(m[1]); const a = num(m[2]), b = num(m[3]);
+      if (has(m[0], /вверх/)) v = -v;
+      if (Number.isFinite(v) && Number.isFinite(a) && Number.isFinite(b)) qs.push(a + '-' + b + '=' + v);
+    }
+    const fs = [];
+    const fRe = new RegExp('(?:сосредоточенн[а-я]*\\s+)?сил[а-я]*\\s*' + N + '\\s*кн[^.]{0,80}?(?:в\\s+точке\\s*)?x\\s*=\\s*' + N, 'g');
+    while ((m = fRe.exec(t)) !== null) {
+      let v = num(m[1]); const x = num(m[2]);
+      if (has(m[0], /вверх/)) v = -v;
+      if (Number.isFinite(v) && Number.isFinite(x)) fs.push(x + '=' + v);
+    }
+    const ms = [];
+    const mRe = new RegExp('момент\\s*' + N + '\\s*кн[^.]{0,100}?(?:в\\s+точке\\s*)?x\\s*=\\s*' + N, 'g');
+    while ((m = mRe.exec(t)) !== null) {
+      let v = Math.abs(num(m[1])); const x = num(m[2]);
+      if (has(m[0], /против\\s+часовой/)) v = -v;
+      if (Number.isFinite(v) && Number.isFinite(x)) ms.push(x + '=' + v);
+    }
+    if (!L || (!qs.length && !fs.length && !ms.length)) return null;
+    return {
+      scheme, L, xA, xB,
+      q: qs.join('; '), F: fs.join('; '), M: ms.join('; ')
+    };
+  }
+
   /* Правила распознавания: все 8 предметов, 33 базовых движка */
   const RULES = [
     /* --- СОПРОМАТ (высокий приоритет: характерные термины) --- */
-    { subject: 'sopromat', id: 'beam-general', score: t => (has(t, /sopromatu|общая\s+балка|нескол[а-яё]*\s+нагрузок|внешн[а-яё]*\s+момент|2qa\^?2|момент\s*2/i) ? 12 : 0),
-      fill: (t, v) => Object.assign({}, root.BeamGeneral.EXAMPLE) },
+    { subject: 'sopromat', id: 'beam-general', score: t => (has(t, /sopromatu|общая[а-яё]*\s+балка|нескол[а-яё]*\s+нагрузок|внешн[а-яё]*\s+момент|2qa\^?2|момент\s*2|проверочн[а-яё]*\s+задач[а-яё]*\s*\(сопромат\)|эпюры\s+q\s+и\s+m/i) ? 12 : 0),
+      fill: (t, v) => parseBeamTask(t) || Object.assign({}, root.BeamGeneral.EXAMPLE) },
     { subject: 'sopromat', id: 'epyury', score: t => (has(t, /эпюр|поперечн[а-яёa-z0-9]*\s+сил|изгибающ[а-яёa-z0-9]*\s+момент|внутренн[а-яёa-z0-9]*\s+усил|расчётн[а-яёa-z0-9]*\s+схем/i) ? 9 : 0),
       fill: (t, v) => {
         const L = byUnit(v, /(^|[^а-я])м([^а-я]|$)/, nums(v)[0] !== undefined ? nums(v)[0] : 4);
@@ -5097,7 +5141,28 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       .finally(() => clearTimeout(timer));
   }
 
-  root.ScienceAI = { analyze, askExternal, SUBJECT_NAMES, extractValues, RULES };
+  /* ---------- Контрольная задача для проверки ИИ по сопромату ---------- */
+  const CHECK_TASK = {
+    title: 'Контрольная задача №1 · балка с консолью и внешним моментом',
+    statement: 'Проверочная задача (сопромат): двухопорная балка с консолью справа, полная длина L = 6 м, опоры на x = 0 и x = 4 м. Распределённая нагрузка q = 3 кН/м вниз на участке от 0 до 4 м. Сосредоточенная сила 6 кН вверх в точке x = 2 м. Сосредоточенная сила 4 кН вниз на конце x = 6 м. Внешний момент 8 кН·м по часовой стрелке в точке x = 4 м. Найдите реакции опор и постройте эпюры Q и M.',
+    expected: { RA: -1, RB: 11, maxQ: 7, maxM: 16, M2: -8, M4left: -16, M4right: -8 },
+    check: function (res) {
+      if (!res || !res.ok || !res.solution) return { ok: false, lines: ['Решение не получено'] };
+      const b = root.BeamGeneral.analyze(res.inputs), e = this.expected;
+      const rows = [
+        ['Реакция R_A, кН', e.RA, b.RA],
+        ['Реакция R_B, кН', e.RB, b.RB],
+        ['max|Q|, кН', e.maxQ, b.maxQ],
+        ['max|M|, кН·м', e.maxM, b.maxM],
+        ['M(x=2), кН·м', e.M2, b.M(2)],
+        ['M(x=4−), кН·м', e.M4left, b.M(4 - 1e-6)],
+        ['M(x=4+), кН·м', e.M4right, b.M(4 + 1e-6)]
+      ].map(([name, want, got]) => ({ name, want, got, ok: Math.abs(want - got) < 0.02 }));
+      return { ok: rows.every(r => r.ok), lines: rows, subject: res.subject, solverId: res.solverId, graph: !!res.solution.graph };
+    }
+  };
+
+  root.ScienceAI = { analyze, askExternal, SUBJECT_NAMES, extractValues, RULES, CHECK_TASK };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -5186,7 +5251,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     ai: {
       text: '', result: null, error: '', external: '', extBusy: false, settingsOpen: false,
       provider: load('es-ai-provider', 'openai'), model: load('es-ai-model', ''), key: load('es-ai-key', ''),
-      baseUrl: load('es-ai-base', ''), image: null, imageName: ''
+      baseUrl: load('es-ai-base', ''), image: null, imageName: '', checkReport: null
     }
   };
 
@@ -5660,6 +5725,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">' +
       '<button type="submit" class="btn btn-primary">' + ICONS.ai + ' Решить задачу</button>' +
       '<button type="button" class="btn" data-action="ai-photo">Прикрепить фото</button>' +
+      '<button type="button" class="btn" data-action="ai-check-task">Проверить ИИ (сопромат)</button>' +
       '<button type="button" class="btn" data-action="ai-clear">Очистить</button>' +
       '<button type="button" class="btn" data-action="ai-settings">' + (a.settingsOpen ? 'Скрыть настройки ИИ' : 'Настройки внешнего ИИ') + '</button>' +
       '<button type="button" class="btn" data-action="ai-external"' + (a.extBusy ? ' disabled' : '') + '>' + (a.extBusy ? 'Запрос…' : 'Спросить внешний ИИ') + '</button>' +
@@ -5710,6 +5776,22 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       h += '<div class="card">' + solutionBody(sol, { actions }) + '</div>';
     }
 
+    if (a.checkReport) {
+      const c = a.checkReport;
+      h += '<div class="card" style="margin-bottom:14px"><div class="result-head"><div><h2>' +
+        (c.ok ? '✓ Контрольная задача пройдена' : '✕ Контрольная задача: есть расхождение') + '</h2>' +
+        '<div class="badges">' + badge(window.ScienceAI.CHECK_TASK.title, 'accent') +
+        badge(c.ok ? 'Все ординаты совпали' : 'Проверьте решение') + '</div></div></div>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:10px">' +
+        '<tr><th style="text-align:left;padding:6px;border-bottom:1px solid var(--border)">Величина</th>' +
+        '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--border)">Эталон</th>' +
+        '<th style="text-align:right;padding:6px;border-bottom:1px solid var(--border)">Получено ИИ</th></tr>' +
+        c.lines.map(r => '<tr><td style="padding:6px;border-bottom:1px solid var(--border)">' + esc(r.name) + '</td>' +
+          '<td style="text-align:right;padding:6px;border-bottom:1px solid var(--border)">' + esc(r.want) + '</td>' +
+          '<td style="text-align:right;padding:6px;border-bottom:1px solid var(--border);color:' + (r.ok ? 'var(--teal)' : 'var(--rose)') + '">' +
+          esc(Number(r.got).toFixed(4)) + ' ' + (r.ok ? '✓' : '✕') + '</td></tr>').join('') + '</table></div>';
+    }
+
     if (a.external) {
       const md = String(a.external).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/^###\s*(.+)$/gm, '<h4>$1</h4>')
@@ -5731,7 +5813,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     a.error = out.ok ? '' : out.message;
     a.suggestions = out.suggestions || null;
     a.alternatives = out.alternatives || [];
-    a.external = '';
+    a.external = ''; a.checkReport = null;
     render();
     const el = document.querySelector('.result-head');
     if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -5870,9 +5952,18 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     switch (act) {
       case 'view': state.view = el.dataset.view; state.drawerId = null; render(); break;
       case 'ai-example': state.ai.text = el.dataset.text || AI_EXAMPLES[Number(el.dataset.id) || 0]; render(); break;
-      case 'ai-clear': state.ai.text = ''; state.ai.image = null; state.ai.imageName = ''; state.ai.result = null; state.ai.error = ''; state.ai.external = ''; render(); break;
+      case 'ai-clear': state.ai.text = ''; state.ai.image = null; state.ai.imageName = ''; state.ai.result = null; state.ai.error = ''; state.ai.external = ''; state.ai.checkReport = null; render(); break;
       case 'ai-photo': { const inp = $('#ai-photo'); if (inp) inp.click(); break; }
       case 'ai-photo-clear': state.ai.image = null; state.ai.imageName = ''; render(); break;
+      case 'ai-check-task': {
+        state.ai.text = window.ScienceAI.CHECK_TASK.statement;
+        state.ai.image = null; state.ai.imageName = '';
+        const ta = $('#ai-text'); if (ta) ta.value = state.ai.text;
+        runAiLocal();
+        const r = state.ai.result || window.ScienceAI.analyze(state.ai.text);
+        state.ai.checkReport = window.ScienceAI.CHECK_TASK.check(r);
+        render(); break;
+      }
       case 'ai-settings': state.ai.settingsOpen = !state.ai.settingsOpen; render(); break;
       case 'ai-save-settings': {
         const g = k => { const n = document.querySelector('[data-ai-cfg="' + k + '"]'); return n ? n.value : state.ai[k]; };
