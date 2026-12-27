@@ -359,7 +359,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
    ========================================================================== */
 (function (root) {
   'use strict';
-  const APP_VERSION = '2026.12.27.11';
+  const APP_VERSION = '2026.12.27.12';
   const DEFAULT_BASE = 'https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/';
   const K_URL = 'es-update-url';
   const K_CACHE_VER = 'es-update-cache-ver';
@@ -4759,54 +4759,139 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
   }
   function nums(vals) { return vals.map(x => x.value); }
 
-  /* Разбор условия общей балки с несколькими нагрузками (формат sopromatu.net) */
+  /* Разбор условия общей балки с несколькими нагрузками (обучен на формулировках sopromatu.net и вариантах) */
+  const NU = '(-?\\d+(?:[.,]\\d+)?)';
+  function nval(v) { return num(String(v).replace(',', '.')); }
+
   function parseBeamTask(raw) {
-    const t = String(raw || '').toLowerCase().replace(/ё/g, 'е');
-    const N = '(-?\\d+(?:[.,]\\d+)?)';
-    const scheme = has(t, /заделка\s+слева/) ? 'fixed-left'
-      : has(t, /заделка\s+справа/) ? 'fixed-right'
-      : has(t, /двухконсольн/) ? 'double-overhang'
-      : has(t, /консол[а-яё]*\s+слева/) ? 'simple-left'
-      : has(t, /консол[а-яё]*\s+справа/) ? 'simple-right' : 'simple';
-    let L = '', xA = '0', xB = '';
-    const mL = new RegExp('(?:длин[а-я]*\\s+балки|\\bl\\b)\\s*(?:[=:]\\s*)?' + N + '\\s*м').exec(t);
-    if (mL) L = mL[1].replace(',', '.');
-    const mSup = new RegExp('опор[а-я]*\\s*(?:на|в)\\s*x\\s*=\\s*' + N + '\\s*(?:и|до)\\s*x\\s*=\\s*' + N).exec(t);
-    if (mSup) { xA = mSup[1].replace(',', '.'); xB = mSup[2].replace(',', '.'); }
-    if (!xB) xB = L;
-    const qs = [];
-    const qRe = new RegExp('распредел[а-я]*\\s+нагрузк[а-я]*[^.]{0,40}?' + N + '\\s*кн\\s*/\\s*м[^.]{0,90}?(?:от\\s*' + N + '\\s*до\\s*' + N + '|на\\s+участке\\s*\\[?' + N + '\\s*[-–]\\s*' + N + '\\]?)', 'g');
-    let m;
-    while ((m = qRe.exec(t)) !== null) {
-      let v = num(m[1]); const a = num(m[2]), b = num(m[3]);
-      if (has(m[0], /вверх/)) v = -v;
-      if (Number.isFinite(v) && Number.isFinite(a) && Number.isFinite(b)) qs.push(a + '-' + b + '=' + v);
+    const t = String(raw || '').toLowerCase().replace(/ё/g, 'е')
+      .replace(/[−–]/g, '-').replace(/([0-9]),([0-9])/g, '$1.$2')
+      .replace(/кн\s*[·*xх]\s*м/g, 'кнм').replace(/н\s*[·*xх]\s*м/g, 'нм')
+      .replace(/кн\s*\/\s*м/g, 'кн/м').replace(/н\s*\/\s*м/g, 'н/м')
+      .replace(/\[\s*(\d+(?:\.\d+)?)\s*[;,]\s*(\d+(?:\.\d+)?)\s*\]/g, '[$1-$2]')
+      .replace(/(\d+(?:\.\d+)?)\s*\.\.\s*(\d+(?:\.\d+)?)/g, '$1-$2');
+    /* Параметрическая запись (2qa², qa, 2qa) — это пример sopromatu.net */
+    if (has(t, /2qa\^?2|qa\b|2qa\b/)) return Object.assign({}, root.BeamGeneral.EXAMPLE);
+
+    /* 1. Схема опирания */
+    let scheme = has(t, /заделка\s+слева|защемлен[а-я]*\s+слева/) ? 'fixed-left'
+      : has(t, /заделка\s+справа|защемлен[а-я]*\s+справа/) ? 'fixed-right'
+      : has(t, /двухконсольн|консоли\s+с\s+двух\s+сторон/) ? 'double-overhang'
+      : has(t, /консол[а-я]*\s+слева|слева\s+консол[а-я]*|левая\s+консоль|с\s+левой\s+консолью|консолью\s+слева/) ? 'simple-left'
+      : has(t, /консол[а-я]*\s+справа|справа\s+консол[а-я]*|правая\s+консоль|с\s+правой\s+консолью|консолью\s+справа/) ? 'simple-right'
+      : 'simple';
+    const fixed = scheme === 'fixed-left' || scheme === 'fixed-right';
+
+    /* 2. Полная длина и опоры */
+    let L = NaN, xA = 0, xB = NaN;
+    let m = new RegExp('(?:полная\\s+длина|общая\\s+длина|длин[а-я]*\\s+балки|длин[а-я]*|\\bl\\b)\\s*(?:балки\\s*)?[=:]?\\s*' + NU + '\\s*м').exec(t)
+      || new RegExp('\\bl\\s*=\\s*' + NU + '\\s*м').exec(t);
+    if (m) L = nval(m[1]);
+    m = new RegExp('опор[а-я]*[^.]{0,60}?x\\s*=\\s*' + NU + '\\s*(?:и|до|;|,)\\s*x\\s*=\\s*' + NU).exec(t)
+      || new RegExp('xb\\s*=\\s*' + NU).exec(t);
+    if (m && m[2] !== undefined) { xA = nval(m[1]); xB = nval(m[2]); }
+    else if (m) { xB = nval(m[1]); }
+    if (!Number.isFinite(xB)) {
+      const span = new RegExp('опор[а-я]*\\s+на\\s+расстоянии\\s+' + NU + '\\s*м|прол[её]т\\s*=?\\s*' + NU + '\\s*м').exec(t);
+      if (span) xB = nval(span[1]);
     }
-    const fs = [];
-    const fRe = new RegExp('(?:сосредоточенн[а-я]*\\s+)?сил[а-я]*\\s*' + N + '\\s*кн[^.]{0,80}?(?:в\\s+точке\\s*)?x\\s*=\\s*' + N, 'g');
-    while ((m = fRe.exec(t)) !== null) {
-      let v = num(m[1]); const x = num(m[2]);
-      if (has(m[0], /вверх/)) v = -v;
-      if (Number.isFinite(v) && Number.isFinite(x)) fs.push(x + '=' + v);
+    if (!Number.isFinite(xB)) {
+      const over = new RegExp('консол[а-я]*\\s*' + NU + '\\s*м|консоль\\s+длиной\\s+' + NU + '\\s*м').exec(t);
+      if (over && Number.isFinite(L)) xB = L - Math.abs(nval(over[1]));
     }
-    const ms = [];
-    const mRe = new RegExp('момент\\s*' + N + '\\s*кн[^.]{0,100}?(?:в\\s+точке\\s*)?x\\s*=\\s*' + N, 'g');
-    while ((m = mRe.exec(t)) !== null) {
-      let v = Math.abs(num(m[1])); const x = num(m[2]);
-      if (has(m[0], /против\\s+часовой/)) v = -v;
-      if (Number.isFinite(v) && Number.isFinite(x)) ms.push(x + '=' + v);
+    if (!Number.isFinite(L)) {
+      L = Number.isFinite(xB) ? xB : 4;
+      if (scheme === 'simple-right' || scheme === 'double-overhang') L = xB + 1;
     }
-    if (!L || (!qs.length && !fs.length && !ms.length)) return null;
-    return {
-      scheme, L, xA, xB,
-      q: qs.join('; '), F: fs.join('; '), M: ms.join('; ')
-    };
+    if (!Number.isFinite(xB)) {
+      const bx = new RegExp('опор[а-я]*\\s+b\\s+в\\s+точке\\s+' + NU).exec(t);
+      if (bx) xB = nval(bx[1]);
+    }
+    if (fixed) { xA = scheme === 'fixed-left' ? 0 : L; xB = xA; }
+    else if (!Number.isFinite(xB) || xB <= 0 || xB >= L) { xA = 0; xB = L; }
+    else if (xA === 0 && xB < L - 1e-6 && scheme === 'simple') scheme = 'simple-right';
+    else if (xA > 1e-6 && xB >= L - 1e-6 && scheme === 'simple') scheme = 'simple-left';
+    else if (xA > 1e-6 && xB < L - 1e-6 && scheme === 'simple') scheme = 'double-overhang';
+
+    /* Разбиение на фрагменты: каждый фрагмент — одна нагрузка */
+    const clauses = String(raw || '').toLowerCase().replace(/ё/g, 'е')
+      .replace(/[−–]/g, '-').replace(/([0-9]),([0-9])/g, '$1.$2')
+      .replace(/кн\s*[·*xх]\s*м/g, 'кнм').replace(/н\s*[·*xх]\s*м/g, 'нм')
+      .replace(/кн\s*\/\s*м/g, 'кн/м').replace(/н\s*\/\s*м/g, 'н/м')
+      .replace(/\[\s*(\d+(?:\.\d+)?)\s*[;,]\s*(\d+(?:\.\d+)?)\s*\]/g, '[$1-$2]')
+      .replace(/(\d+(?:\.\d+)?)\s*\.\.\s*(\d+(?:\.\d+)?)/g, '$1-$2')
+      .split(/[.;\n]+/).map(z => z.trim()).filter(Boolean);
+
+    function coord(cl, fallback) {
+      let m = new RegExp('(?:в\\s+точке\\s*|при\\s*|на\\s+)*x\\s*=\\s*' + NU).exec(cl)
+        || new RegExp('в\\s+точке\\s+' + NU + '\\s*м').exec(cl)
+        || new RegExp('в\\s+сечении\\s+' + NU + '\\s*м').exec(cl);
+      if (m) {
+        let v = nval(m[1]);
+        if (has(cl, /от\s+левого\s+края|от\s+опоры\s+a/)) return v;
+        return Math.max(0, Math.min(L, v));
+      }
+      if (has(cl, /на\s+свободном\s+конце|на\s+конце\s+балки|на\s+правом\s+конце/)) return L;
+      if (has(cl, /на\s+левом\s+конце|у\s+заделки\s+слева/)) return 0;
+      if (has(cl, /на\s+правой\s+опоре|у\s+опоры\s+b/)) return xB;
+      if (has(cl, /на\s+левой\s+опоре|у\s+опоры\s+a/)) return xA;
+      if (has(cl, /в\s+середине\s+прол[её]та/)) return (xA + xB) / 2;
+      return fallback;
+    }
+
+    const qs = [], fs = [], ms = [];
+    clauses.forEach((cl, ci) => {
+      const c = cl.toLowerCase();
+      /* Распределённая нагрузка q */
+      const qm = new RegExp('(?:q\\s*=\\s*|распредел[а-я]*\\s+нагрузк[а-я]*[^0-9-]{0,30})' + NU + '\\s*(кн/м|н/м)').exec(c);
+      if (qm) {
+        let v = nval(qm[1]); 
+        if (has(c, /вверх/)) v = -v;
+        let a = 0, b = L;
+        const range = new RegExp('от\\s*' + NU + '\\s*до\\s*' + NU + '|\\[\\s*' + NU + '\\s*[-–;.\\s]+\\s*' + NU + '\\s*\\]|' + NU + '\\s*\\.\\.+?' + NU + '|участке\\s+' + NU + '\\s*[-–]\\s*' + NU).exec(c);
+        if (range) { const rr = range.slice(1).filter(Boolean).map(nval); a = Math.min(rr[0], rr[1]); b = Math.max(rr[0], rr[1]); }
+        else if (has(c, /на\s+левом\s+прол[её]те|на\s+участке\s+между\s+опорами/)) { a = xA; b = xB; }
+        else if (has(c, /на\s+правой\s+консоли/)) { a = xB; b = L; }
+        else if (has(c, /на\s+левой\s+консоли/)) { a = 0; b = xA; }
+        if (b > a) qs.push(a + '-' + b + '=' + Number(v.toPrecision(8)));
+      }
+      /* Сосредоточенная сила F (в кН или Н) */
+      const fm = new RegExp('(?:сосредоточенн[а-я]*\\s+)?(?:сил[а-я]*|\\bf\\s*=)?\\s*' + NU + '\\s*(кн|н)(?![/м])').exec(c)
+        || (!has(c, /кн\/м|н\/м|момент/) ? new RegExp('(?:^|\\s)' + NU + '\\s*(кн|н)(?![/м])').exec(c) : null);
+      if (fm && !has(c, /кн\/м|н\/м/)) {
+        let v = nval(fm[1]); 
+        if (has(c, /вверх/)) v = -v;
+        const x = coord(c, ci === 0 ? L / 2 : L);
+        fs.push(Number(x.toPrecision(8)) + '=' + Number(v.toPrecision(8)));
+      }
+      /* Внешний момент M (в кН·м или Н·м) */
+      const mm = new RegExp('(?:внешн[а-я]*\\s+)?(?:момент|\\bm\\s*=)?\\s*' + NU + '\\s*(кнм|нм)').exec(c);
+      if (mm) {
+        let v = Math.abs(nval(mm[1])); 
+        if (has(c, /против\s+часовой/)) v = -v;
+        const x = coord(c, ci === 0 ? 0 : (has(c, /прав|конец/) ? L : xB));
+        ms.push(Number(x.toPrecision(8)) + '=' + Number(v.toPrecision(8)));
+      }
+    });
+    if (!Number.isFinite(L) || (!qs.length && !fs.length && !ms.length)) return null;
+    return { scheme, L: String(L), xA: String(xA), xB: String(xB), q: qs.join('; '), F: fs.join('; '), M: ms.join('; ') };
   }
 
   /* Правила распознавания: все 8 предметов, 33 базовых движка */
   const RULES = [
     /* --- СОПРОМАТ (высокий приоритет: характерные термины) --- */
-    { subject: 'sopromat', id: 'beam-general', score: t => (has(t, /sopromatu|общая[а-яё]*\s+балка|нескол[а-яё]*\s+нагрузок|внешн[а-яё]*\s+момент|2qa\^?2|момент\s*2|проверочн[а-яё]*\s+задач[а-яё]*\s*\(сопромат\)|эпюры\s+q\s+и\s+m/i) ? 12 : 0),
+    { subject: 'sopromat', id: 'beam-general', score: t => {
+        let s = 0;
+        if (has(t, /sopromatu|проверочн[а-яё]*\s+задач[а-яё]*\s*\(сопромат\)/)) s += 15;
+        if (has(t, /балк/)) s += 6;
+        if (has(t, /опор|консол|заделк|прол[её]т/)) s += 4;
+        if (has(t, /эпюр|поперечн[а-яё]*\s+сил|изгибающ[а-яё]*\s+момент/)) s += 4;
+        if (has(t, /распредел[а-яё]*\s+нагрузк|\bq\s*=|кн\s*\/\s*м/)) s += 4;
+        if (has(t, /сосредоточенн[а-яё]*\s+сил|\bf\s*=/)) s += 3;
+        if (has(t, /внешн[а-яё]*\s+момент|\bm\s*=|часовой\s+стрелке/)) s += 3;
+        if (has(t, /2qa\^?2/)) s += 10;
+        return s >= 10 ? Math.min(20, s + 2) : 0;
+      },
       fill: (t, v) => parseBeamTask(t) || Object.assign({}, root.BeamGeneral.EXAMPLE) },
     { subject: 'sopromat', id: 'epyury', score: t => (has(t, /эпюр|поперечн[а-яёa-z0-9]*\s+сил|изгибающ[а-яёa-z0-9]*\s+момент|внутренн[а-яёa-z0-9]*\s+усил|расчётн[а-яёa-z0-9]*\s+схем/i) ? 9 : 0),
       fill: (t, v) => {
