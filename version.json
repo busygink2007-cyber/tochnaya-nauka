@@ -4,5 +4,5 @@
   "sha256": "2dde2666432e1a2e4d42de3bb77d168088d902c87aaee64bee55dbaa9d6fe518",
   "bundle": "TochnayaNauka.html",
   "notes": "Автообновление каждые 10 минут + уведомление о новой нескачанной версии",
-  "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
+  "updateBase": "https://busygink2007-cyber.github.io/tochnaya-nauka/"
 }
