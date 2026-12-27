@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.8",
-  "size": 1078140,
-  "sha256": "8fa39ffa1c493399bb112ca56eda764cb861db19e94a923d6b38681d23753cdd",
+  "version": "2026.12.27.9",
+  "size": 1102008,
+  "sha256": "433ff32612acec7acc6a3a7accefb2123def81c08a00b27674a2f8d30cc1f02e",
   "bundle": "TochnayaNauka.html",
-  "notes": "Новая вкладка «ИИ решатель»: офлайн-разбор всех 8 предметов + внешний ИИ по вашему ключу",
+  "notes": "Пример sopromatu.net в сопромате: общая балка с несколькими нагрузками, реакции и эпюры Q, M + ИИ решатель",
   "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
