@@ -359,7 +359,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
    ========================================================================== */
 (function (root) {
   'use strict';
-  const APP_VERSION = '2026.12.27.9';
+  const APP_VERSION = '2026.12.27.10';
   const DEFAULT_BASE = 'https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/';
   const K_URL = 'es-update-url';
   const K_CACHE_VER = 'es-update-cache-ver';
@@ -5034,26 +5034,54 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     };
   }
 
-  /* ---------- Внешний ИИ (по желанию, с ключом пользователя) ---------- */
-  function askExternal(text, cfg) {
+  /* ---------- Внешний ИИ (по желанию, с ключом пользователя; поддерживает фото) ---------- */
+  function imageParts(image) {
+    if (!image) return null;
+    let mime = 'image/jpeg', data = '';
+    if (typeof image === 'string') {
+      const m = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(image);
+      if (m) { mime = m[1]; data = m[2]; }
+      else data = image.replace(/^data:image\/[^;]+;base64,/, '');
+    } else if (image.dataUrl) {
+      return imageParts(image.dataUrl);
+    } else {
+      mime = image.mime || mime; data = image.data || '';
+    }
+    return data ? { mime, data } : null;
+  }
+
+  function askExternal(text, cfg, image) {
     cfg = cfg || {};
     const key = String(cfg.key || '').trim();
     if (!key) return Promise.reject(new Error('Введите API-ключ в настройках ИИ'));
     const provider = cfg.provider === 'gemini' ? 'gemini' : 'openai';
     const model = String(cfg.model || '').trim() ||
       (provider === 'gemini' ? 'gemini-2.0-flash' : 'gpt-4o-mini');
-    const sys = 'Ты — преподаватель точных наук в приложении «Точная наука». Отвечай на русском, пошагово: дано, формула, подстановка, вычисление, ответ и проверка. Используй обычные обозначения (9*10^9 вместо 9e9).';
+    const img = imageParts(image);
+    const userText = String(text || '').trim() ||
+      (img ? 'Реши задачу на фотографии пошагово: сначала перепиши условие, затем дай формулу, подстановку, ответ и проверку. Отвечай на русском.' : '');
+    if (!userText) return Promise.reject(new Error('Введите условие задачи или прикрепите фотографию'));
+    const sys = 'Ты — преподаватель точных наук в приложении «Точная наука». Отвечай на русском, пошагово: дано, формула, подстановка, вычисление, ответ и проверка. Если прислано фото с задачей, сначала точно перепиши условие с числами и единицами. Используй обычные обозначения (9*10^9 вместо 9e9).';
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = setTimeout(() => ctl && ctl.abort(), 45000);
+    const timer = setTimeout(() => ctl && ctl.abort(), 60000);
     let url, headers, body;
     if (provider === 'gemini') {
       url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
       headers = { 'Content-Type': 'application/json' };
-      body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text }] }] };
+      const parts = [{ text: userText }];
+      if (img) parts.push({ inline_data: { mime_type: img.mime, data: img.data } });
+      body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts }] };
     } else {
-      url = 'https://api.openai.com/v1/chat/completions';
+      let base = String(cfg.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
+      if (!/^https:\/\//i.test(base)) throw new Error('API-база должна начинаться с https://');
+      if (!/\/chat\/completions$/i.test(base)) base += '/chat/completions';
+      url = base;
       headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key };
-      body = { model, temperature: 0.2, messages: [{ role: 'system', content: sys }, { role: 'user', content: text }] };
+      const content = img
+        ? [{ type: 'text', text: userText },
+           { type: 'image_url', image_url: { url: 'data:' + img.mime + ';base64,' + img.data } }]
+        : userText;
+      body = { model, temperature: 0.2, messages: [{ role: 'system', content: sys }, { role: 'user', content }] };
     }
     return fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined })
       .then(r => r.text().then(txt => {
@@ -5157,7 +5185,8 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     theme: load('es-theme', 'light'),
     ai: {
       text: '', result: null, error: '', external: '', extBusy: false, settingsOpen: false,
-      provider: load('es-ai-provider', 'openai'), model: load('es-ai-model', ''), key: load('es-ai-key', '')
+      provider: load('es-ai-provider', 'openai'), model: load('es-ai-model', ''), key: load('es-ai-key', ''),
+      baseUrl: load('es-ai-base', ''), image: null, imageName: ''
     }
   };
 
@@ -5622,13 +5651,21 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       badge('Все 8 предметов · 485 формул · 33 движка') +
       (hasKey ? badge('Внешний ИИ подключён', 'accent') : '') + '</div>' +
       '<p style="color:var(--text-2);margin:0 0 14px">Опишите задачу своими словами на русском: приложение само определит предмет, подберёт формулу, подставит числа и покажет пошаговое решение с эпюрой. Всё работает локально — данные никуда не отправляются. Если нужно объяснить нестандартную задачу, подключите внешний ИИ по своему API-ключу.</p>' +
-      '<form id="ai-form"><textarea id="ai-text" class="textarea" rows="4" placeholder="Например: тело массой 2 кг брошено вертикально вверх со скоростью 10 м/с. Найдите высоту подъёма." style="width:100%;resize:vertical;font-family:inherit">' + esc(a.text) + '</textarea>' +
+      '<form id="ai-form"><textarea id="ai-text" class="textarea" rows="4" placeholder="Например: тело массой 2 кг брошено вертикально вверх со скоростью 10 м/с. Найдите высоту подъёма. Можно прикрепить фото условия." style="width:100%;resize:vertical;font-family:inherit">' + esc(a.text) + '</textarea>' +
+      '<input id="ai-photo" type="file" accept="image/*" style="display:none">' +
+      (a.image ? '<div style="display:flex;gap:12px;align-items:center;margin-top:10px;flex-wrap:wrap">' +
+        '<img src="' + a.image + '" alt="Фото задачи" style="max-width:180px;max-height:140px;border-radius:10px;border:1px solid var(--border)">' +
+        '<div style="font-size:12.5px;color:var(--text-2)">Фото прикреплено' + (a.imageName ? ': ' + esc(a.imageName) : '') +
+        '<div style="margin-top:6px"><button type="button" class="btn btn-sm" data-action="ai-photo-clear">Убрать фото</button></div></div></div>' : '') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">' +
       '<button type="submit" class="btn btn-primary">' + ICONS.ai + ' Решить задачу</button>' +
+      '<button type="button" class="btn" data-action="ai-photo">Прикрепить фото</button>' +
       '<button type="button" class="btn" data-action="ai-clear">Очистить</button>' +
       '<button type="button" class="btn" data-action="ai-settings">' + (a.settingsOpen ? 'Скрыть настройки ИИ' : 'Настройки внешнего ИИ') + '</button>' +
-      (hasKey ? '<button type="button" class="btn" data-action="ai-external"' + (a.extBusy ? ' disabled' : '') + '>' + (a.extBusy ? 'Запрос…' : 'Спросить внешний ИИ') + '</button>' : '') +
-      '</div></form></div>';
+      '<button type="button" class="btn" data-action="ai-external"' + (a.extBusy ? ' disabled' : '') + '>' + (a.extBusy ? 'Запрос…' : 'Спросить внешний ИИ') + '</button>' +
+      '</div>' +
+      (a.image ? '<div style="font-size:12px;color:var(--text-3);margin-top:8px">Распознавание фотографии выполняется моделью со зрением через внешний ИИ по кнопке «Спросить внешний ИИ» (нужен API-ключ). Ввод текстом работает полностью офлайн.</div>' : '') +
+      '</form></div>';
 
     h += '<div class="card" style="margin-bottom:16px"><div style="font-size:12.5px;color:var(--text-3);margin-bottom:8px">Примеры запросов (нажмите, чтобы подставить):</div><div style="display:flex;gap:6px;flex-wrap:wrap">' +
       AI_EXAMPLES.map((ex, i) => '<button type="button" class="btn btn-sm" data-action="ai-example" data-id="' + i + '">' + esc(ex) + '</button>').join('') +
@@ -5636,12 +5673,13 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
 
     if (a.settingsOpen) {
       h += '<div class="card" style="margin-bottom:16px"><h3 style="margin:0 0 6px">Внешний ИИ (по желанию)</h3>' +
-        '<p style="color:var(--text-2);font-size:13px;margin:0 0 12px">Ключ хранится только в этом браузере (localStorage) и отправляется напрямую выбранному провайдеру только при нажатии «Спросить внешний ИИ». Без ключа все функции работают офлайн.</p>' +
+        '<p style="color:var(--text-2);font-size:13px;margin:0 0 12px">Ключ хранится только в этом браузере (localStorage) и отправляется напрямую выбранному провайдеру только при нажатии «Спросить внешний ИИ». Для фото нужна модель со зрением (например gpt-4o-mini или gemini-2.0-flash). Без ключа текстовый разбор работает офлайн.</p>' +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">' +
         '<div class="field"><label>Провайдер</label><select class="input" data-ai-cfg="provider">' +
         '<option value="openai"' + (a.provider === 'openai' ? ' selected' : '') + '>OpenAI-совместимый API</option>' +
         '<option value="gemini"' + (a.provider === 'gemini' ? ' selected' : '') + '>Google Gemini</option></select></div>' +
         '<div class="field"><label>Модель (необязательно)</label><input class="input" data-ai-cfg="model" value="' + esc(a.model) + '" placeholder="gpt-4o-mini / gemini-2.0-flash"></div>' +
+        '<div class="field"><label>API-база (OpenAI-совместимый)</label><input class="input" data-ai-cfg="baseUrl" value="' + esc(a.baseUrl) + '" placeholder="https://api.openai.com/v1"></div>' +
         '<div class="field"><label>API-ключ</label><input class="input" type="password" data-ai-cfg="key" value="' + esc(a.key) + '" placeholder="sk-..."></div>' +
         '</div><div style="margin-top:12px"><button type="button" class="btn btn-primary" data-action="ai-save-settings">Сохранить настройки</button></div></div>';
     }
@@ -5702,10 +5740,10 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
   function runAiExternal() {
     const a = state.ai;
     a.text = ($('#ai-text') || {}).value || a.text;
-    if (!a.text.trim()) { toast('Введите условие задачи'); return; }
-    if (!a.key) { a.settingsOpen = true; render(); toast('Сначала введите API-ключ'); return; }
+    if (!a.text.trim() && !a.image) { toast('Введите условие задачи или прикрепите фото'); return; }
+    if (!a.key) { a.settingsOpen = true; render(); toast('Сначала введите API-ключ в настройках ИИ'); return; }
     a.extBusy = true; a.external = ''; render();
-    window.ScienceAI.askExternal(a.text, { provider: a.provider, model: a.model, key: a.key })
+    window.ScienceAI.askExternal(a.text, { provider: a.provider, model: a.model, key: a.key, baseUrl: a.baseUrl }, a.image)
       .then(ans => { a.extBusy = false; a.external = ans; a.error = ''; render(); })
       .catch(err => { a.extBusy = false; a.error = err.message || 'Ошибка запроса к внешнему ИИ'; render(); });
   }
@@ -5719,6 +5757,30 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
           : state.view === 'ai' ? aiView() : referenceView();
     if (state.drawerId) renderDrawer();
     refreshDynamicOptions();
+  }
+
+  /* Сжатие фотографии до компактного JPEG для отправки в модель со зрением */
+  function readAiPhoto(file) {
+    if (!file) return;
+    state.ai.imageName = file.name || 'фото';
+    const fr = new FileReader();
+    fr.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 1280;
+        let w = img.width, h = img.height;
+        if (w > max || h > max) { const k = max / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(img, 0, 0, w, h);
+        state.ai.image = cv.toDataURL('image/jpeg', 0.82);
+        state.ai.error = ''; render();
+        toast('Фото прикреплено — нажмите «Спросить внешний ИИ»');
+      };
+      img.onerror = () => { state.ai.image = null; render(); toast('Не удалось прочитать изображение'); };
+      img.src = fr.result;
+    };
+    fr.onerror = () => { state.ai.image = null; render(); toast('Не удалось прочитать файл'); };
+    fr.readAsDataURL(file);
   }
 
   /* ---------- Действия ---------- */
@@ -5781,6 +5843,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       if (n) { n.note = t.value; save('es-notebook', state.notebook); }
     }
     else if (t.id === 'ai-text') { state.ai.text = t.value; }
+    else if (t.id === 'ai-photo' && t.files && t.files[0]) { readAiPhoto(t.files[0]); }
     else if (t.dataset && t.dataset.aiCfg) { state.ai[t.dataset.aiCfg] = t.value; }
     else if (t.dataset && t.dataset.field) { state.inputs[t.dataset.field] = t.value; }
   });
@@ -5807,12 +5870,14 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     switch (act) {
       case 'view': state.view = el.dataset.view; state.drawerId = null; render(); break;
       case 'ai-example': state.ai.text = el.dataset.text || AI_EXAMPLES[Number(el.dataset.id) || 0]; render(); break;
-      case 'ai-clear': state.ai.text = ''; state.ai.result = null; state.ai.error = ''; state.ai.external = ''; render(); break;
+      case 'ai-clear': state.ai.text = ''; state.ai.image = null; state.ai.imageName = ''; state.ai.result = null; state.ai.error = ''; state.ai.external = ''; render(); break;
+      case 'ai-photo': { const inp = $('#ai-photo'); if (inp) inp.click(); break; }
+      case 'ai-photo-clear': state.ai.image = null; state.ai.imageName = ''; render(); break;
       case 'ai-settings': state.ai.settingsOpen = !state.ai.settingsOpen; render(); break;
       case 'ai-save-settings': {
         const g = k => { const n = document.querySelector('[data-ai-cfg="' + k + '"]'); return n ? n.value : state.ai[k]; };
-        state.ai.provider = g('provider'); state.ai.model = g('model'); state.ai.key = g('key');
-        save('es-ai-provider', state.ai.provider); save('es-ai-model', state.ai.model); save('es-ai-key', state.ai.key);
+        state.ai.provider = g('provider'); state.ai.model = g('model'); state.ai.key = g('key'); state.ai.baseUrl = g('baseUrl');
+        save('es-ai-provider', state.ai.provider); save('es-ai-model', state.ai.model); save('es-ai-key', state.ai.key); save('es-ai-base', state.ai.baseUrl);
         render(); toast(state.ai.key ? 'Настройки ИИ сохранены' : 'Настройки сохранены (внешний ИИ отключён)'); break;
       }
       case 'ai-external': runAiExternal(); break;
