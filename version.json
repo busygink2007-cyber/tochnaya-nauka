@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.13",
-  "size": 1123871,
-  "sha256": "8cd62688ba1c415f6c75a336e5d2c65cae2cff59ad2bc0d741a4b65ffb897aea",
+  "version": "2026.12.27.14",
+  "size": 1144672,
+  "sha256": "3e29061620fcf85008bccd2651dac3f9a99119db93ec589ebebfb709ff744168",
   "bundle": "TochnayaNauka.html",
-  "notes": "Уведомление о новой нескачанной версии внутри приложения + автообновление раз в 2 часа",
+  "notes": "Балка-онлайн в точности по sopromatu.net: шаги 1/3-2/3, произвольные нагрузки, единицы P/ℓ, метод начальных параметров, эпюры Q, M, θ, v",
   "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
