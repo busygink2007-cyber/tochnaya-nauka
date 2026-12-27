@@ -359,7 +359,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
    ========================================================================== */
 (function (root) {
   'use strict';
-  const APP_VERSION = '2026.12.27.7';
+  const APP_VERSION = '2026.12.27.8';
   const DEFAULT_BASE = 'https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/';
   const K_URL = 'es-update-url';
   const K_CACHE_VER = 'es-update-cache-ver';
@@ -4322,6 +4322,368 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
 
 </script>
   <script>
+/* ==========================================================================
+   ТОЧНАЯ НАУКА · ИИ решатель (гибридный)
+   1) Локальный офлайн-анализ задачи на русском: выбор движка из всех 8
+      предметов, извлечение величин, пошаговое решение и эпюра.
+   2) Опциональный запрос к внешней LLM по API-ключу пользователя.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  const E = root.ScienceEngine;
+
+  const SUBJECT_NAMES = {
+    math: 'Математика', physics: 'Физика', mech: 'Механика', chem: 'Химия',
+    cs: 'Информатика', sopromat: 'Сопромат', biology: 'Биология', physchem: 'Физхимия'
+  };
+
+  function norm(s) {
+    return String(s || '').toLowerCase().replace(/ё/g, 'е')
+      .replace(/[−–—]/g, '-').replace(/([0-9]),([0-9])/g, '$1.$2');
+  }
+  function num(s) {
+    const n = Number(String(s).replace(',', '.'));
+    return Number.isFinite(n) ? n : NaN;
+  }
+  function has(text, re) { return re.test(text); }
+
+  /* Извлечение чисел с единицами */
+  function extractValues(text) {
+    const re = /(?<![а-яёa-z0-9^\]])(-?\d+(?:\.\d+)?(?:\s*[*x×]\s*10\^?\(?-?\d+\)?)?)\s*([а-яёa-z°%²³/·^()-]*)/gi;
+    const out = [];
+    let m;
+    while ((m = re.exec(text)) !== null && out.length < 24) {
+      let raw = m[1].replace(/\s/g, '');
+      let val;
+      const sci = /^([+-]?\d+(?:\.\d+)?)[*x×]10\^?\(?([+-]?\d+)\)?$/.exec(raw);
+      if (sci) val = Number(sci[1]) * Math.pow(10, Number(sci[2]));
+      else val = num(raw);
+      if (!Number.isFinite(val)) continue;
+      const unit = (m[2] || '').trim().toLowerCase();
+      if (/^(x|y|z|h|f|n|c|v|p|t|r|q|i|s|a|b|d|e|k|l|m\^|x\^)/.test(unit) && !/^(м|кг|с|в|а|н|дж|вт|па|г|л|к|моль|кн|мпа|гпа|ом|кв|мс|мк)/.test(unit)) continue;
+      out.push({ value: val, unit, raw: m[0].trim(), index: m.index });
+    }
+    return out;
+  }
+  function byUnit(vals, re, fallback) {
+    const v = vals.find(x => re.test(x.unit));
+    return v ? v.value : fallback;
+  }
+  function nums(vals) { return vals.map(x => x.value); }
+
+  /* Правила распознавания: все 8 предметов, 33 базовых движка */
+  const RULES = [
+    /* --- СОПРОМАТ (высокий приоритет: характерные термины) --- */
+    { subject: 'sopromat', id: 'epyury', score: t => (has(t, /эпюр|поперечн[а-яёa-z0-9]*\s+сил|изгибающ[а-яёa-z0-9]*\s+момент|внутренн[а-яёa-z0-9]*\s+усил|расчётн[а-яёa-z0-9]*\s+схем/i) ? 9 : 0),
+      fill: (t, v) => {
+        const L = byUnit(v, /(^|[^а-я])м([^а-я]|$)/, nums(v)[0] !== undefined ? nums(v)[0] : 4);
+        return {
+          scheme: has(t, /консол/) ? (has(t, /равномерн|распредел/) ? 'cantilever-udl' : 'cantilever-point')
+            : has(t, /равномерн|распредел/) ? 'simple-udl'
+            : has(t, /смещ|на\s+расстоянии\s+a|не\s+по\s+центру/) ? 'simple-offset' : 'simple-center',
+          L: String(L), F: String(byUnit(v, /н(?![а-я]|м)/, nums(v)[1] !== undefined ? nums(v)[1] : 10000)),
+          q: String(byUnit(v, /н\/м/, nums(v)[1] !== undefined ? nums(v)[1] : 2000)),
+          a: String(nums(v)[2] !== undefined ? nums(v)[2] : L / 3),
+          N0: String(nums(v)[0] !== undefined ? nums(v)[0] : 20000)
+        };
+      } },
+    { subject: 'sopromat', id: 'tension', score: t => (has(t, /растяжен|сжати|удлинени|модуль\s+юнга|продольн[а-яёa-z0-9]*\s+сил/i) ? 8 : 0),
+      fill: (t, v) => ({ N: String(byUnit(v, /^(н|кн)$/, nums(v)[0] ?? 20000)),
+        L: String(byUnit(v, /^м$/, nums(v)[1] ?? 2)),
+        E: String(byUnit(v, /па|гпа|мпа/, nums(v)[2] ?? '2*10^11')),
+        A: String(byUnit(v, /м²|м\^2|мм²/, nums(v)[3] ?? '5*10^(-4)')) }) },
+    { subject: 'sopromat', id: 'bending', score: t => (has(t, /изгиб[а-яёa-z0-9]*\s+(балк|стержн)|напряжен[а-яёa-z0-9]*\s+при\s+изгибе|момент\s+сопротивлен/i) ? 7 : 0),
+      fill: (t, v) => ({ M: String(nums(v)[0] ?? 1000), b: String(byUnit(v, /м$/, nums(v)[1] ?? 0.05)), h: String(nums(v)[2] ?? 0.1) }) },
+
+    /* --- МАТЕМАТИКА --- */
+    { subject: 'math', id: 'quadratic', score: t => (has(t, /квадратн[а-яёa-z0-9]*\s+уравнен|дискриминант|ax\^?2|ах²/i) ? 8 : 0),
+      parse: t => {
+        const eq = /(-?\d*\.?\d*)\s*\*?\s*x\^?2\s*([+-]\s*\d*\.?\d*)\s*\*?\s*x\s*([+-]\s*\d+\.?\d*)\s*=\s*0/.exec(t.replace(/\s+/g, ''));
+        if (!eq) return null;
+        const c = s => (s === '' || s === '+') ? 1 : (s === '-' ? -1 : num(s.replace('+', '')));
+        return { a: String(c(eq[1])), b: String(c(eq[2])), c: String(c(eq[3])) };
+      },
+      fill: (t, v) => ({ a: String(nums(v)[0] ?? 1), b: String(nums(v)[1] ?? -3), c: String(nums(v)[2] ?? 2) }) },
+    { subject: 'math', id: 'linear', score: t => (has(t, /линейн[а-яёa-z0-9]*\s+уравнен/) || (has(t, /=/) && has(t, /\bx\b/) && !has(t, /x\^?2/)) ? 7 : 0),
+      parse: t => {
+        const eq = /([^=]+)=([^=]+)/.exec(t);
+        if (!eq || !/\bx\b/.test(eq[1])) return null;
+        return { left: eq[1].trim(), right: eq[2].trim() };
+      }, fill: () => ({ left: '3*x+5', right: '2*x-7' }) },
+    { subject: 'math', id: 'derivative', score: t => (has(t, /производн|касательн|дифференцир/i) ? 8 : 0),
+      fill: (t, v) => ({ expr: extractExpr(t) || 'x^3-3*x^2+2',
+        x0: String(has(t, /в\s+точк|при\s+x\s*=|x0|x₀/) ? (nums(v)[nums(v).length - 1] ?? 2) : (nums(v)[0] ?? 2)) }) },
+    { subject: 'math', id: 'integral', score: t => (has(t, /интеграл|площад[а-яёa-z0-9]*\s+под\s+кривой/i) ? 8 : 0),
+      fill: (t, v) => {
+        const lim = has(t, /от\s+[0-9-]+.*до\s+[0-9-]+/) ? /от\s+(-?\d+(?:\.\d+)?)\s+до\s+(-?\d+(?:\.\d+)?)/.exec(t) : null;
+        const ns = nums(v);
+        return { expr: extractExpr(t) || '3*x^2+2*x',
+          a: String(lim ? lim[1] : (ns.length >= 2 ? ns[ns.length - 2] : 0)),
+          b: String(lim ? lim[2] : (ns.length >= 1 ? ns[ns.length - 1] : 2)) };
+      } },
+    { subject: 'math', id: 'stats', score: t => (has(t, /среднее\s+арифметич|статистик|выборк|дисперси/i) ? 7 : 0),
+      fill: (t, v) => ({ data: nums(v).join(' ') }) },
+    { subject: 'math', id: 'expression', score: t => (has(t, /посчитай|вычисли|сколько\s+будет|процент|%\s+от|выражени|реши/i) && !has(t, /уравнен|задач/i) ? 5 : 0),
+      fill: (t, v) => {
+        const pct = /(\d+(?:\.\d+)?)\s*%\s*от\s*(\d+(?:\.\d+)?)/i.exec(t);
+        if (pct) return { expr: pct[1] + '/100*' + pct[2], x: '0' };
+        const ex = extractExpr(t);
+        return { expr: ex || (nums(v).join('+') || '2+2'), x: String(nums(v).find(x => x !== nums(v)[0]) ?? 0) };
+      } },
+
+    /* --- ФИЗИКА --- */
+    { subject: 'physics', id: 'kinematics', score: t => (has(t, /кинематик|скорост|ускорен|торможен|равноускорен|перемещен/i) ? 7 : 0),
+      fill: (t, v) => ({
+        target: has(t, /найти\s+(перемещен|путь|расстоян|s\b)/) ? 's'
+          : has(t, /найти\s+ускорен|a\b/) ? 'a'
+          : has(t, /найти\s+время|через\s+сколько/) ? 't'
+          : has(t, /начальн[а-яёa-z0-9]*\s+скорост/) ? 'v0' : 'v',
+        v0: String(byUnit(v, /м\/с²/, 0)),
+        a: String(byUnit(v, /м\/с²/, nums(v)[1] ?? 2)),
+        t: String(byUnit(v, /^(с|сек)$/, nums(v)[2] ?? 5)),
+        s: String(byUnit(v, /^м$/, '')), v: String(byUnit(v, /^м\/с$/, ''))
+      }) },
+    { subject: 'physics', id: 'electricity', score: t => (has(t, /электрич|цепь|ток|напряжен|сопротивлен|ом|мощност|киловатт/i) ? 7 : 0),
+      fill: (t, v) => ({
+        target: has(t, /найти\s+(мощност|p\b)/) ? 'P' : has(t, /найти\s+(сопротивлен|r\b)/) ? 'R'
+          : has(t, /найти\s+(теплот|q\b)/) ? 'Q' : has(t, /найти\s+(время|t\b)/) ? 't'
+          : has(t, /найти\s+(напряжен|u\b)/) ? 'U' : 'I',
+        U: String(byUnit(v, /^(в|вольт|кв)$/, nums(v)[0] ?? 220)),
+        I: String(byUnit(v, /^(а|ампер)$/, '')),
+        R: String(byUnit(v, /ом/, nums(v)[1] ?? 44)),
+        P: String(byUnit(v, /вт|киловатт/, '')), t: String(byUnit(v, /^(с|сек)$/, '')), Q: String(byUnit(v, /дж/, ''))
+      }) },
+    { subject: 'physics', id: 'thermo', score: t => (has(t, /теплот|нагрев|охлажден|температур|идеальн[а-яёa-z0-9]*\s+газ|молярн[а-яёa-z0-9]*\s+объём/i) ? 7 : 0),
+      fill: (t, v) => ({
+        mode: has(t, /идеальн[а-яёa-z0-9]*\s+газ|давлен[а-яёa-z0-9]*\s+газа|рв\s*=\s*νрт|моль/) ? 'gas' : 'heat',
+        m: String(byUnit(v, /кг/, nums(v)[0] ?? 2)),
+        c: String(byUnit(v, /дж\/\(кг/, nums(v)[1] ?? 4200)),
+        t1: String(nums(v)[2] ?? 20), t2: String(nums(v)[3] ?? 80),
+        p: String(byUnit(v, /па|кпа/, nums(v)[0] ?? 101325)),
+        V: String(byUnit(v, /м³|м\^3|л/, nums(v)[1] ?? 0.01)),
+        n: String(byUnit(v, /моль/, nums(v)[2] ?? 0.4)),
+        T: String(byUnit(v, /^(к|кельвин)$/, nums(v)[3] ?? 300)),
+        target: 'p'
+      }) },
+
+    /* --- МЕХАНИКА --- */
+    { subject: 'mech', id: 'newton', score: t => (has(t, /второй\s+закон\s+ньютона|закон\s+ньютона|трение|сила\s+трени|приложенн[а-яёa-z0-9]*\s+сил/i) ? 8 : 0),
+      fill: (t, v) => ({ target: has(t, /найти\s+силу|какую\s+силу/) ? 'F' : 'a',
+        m: String(byUnit(v, /кг/, nums(v)[0] ?? 5)), F: String(byUnit(v, /^(н|кн)$/, nums(v)[1] ?? 30)),
+        mu: String(nums(v)[2] ?? 0.2), a: String(byUnit(v, /м\/с²/, '')), g: '9.81' }) },
+    { subject: 'mech', id: 'impulse', score: t => (has(t, /импульс|удар|столкновен/i) ? 8 : 0),
+      fill: (t, v) => ({ m: String(byUnit(v, /кг/, nums(v)[0] ?? 0.2)),
+        v1: String(nums(v)[1] ?? 10), v2: String(nums(v)[2] ?? 0),
+        dt: String(byUnit(v, /^(с|сек|мс)$/, nums(v)[3] ?? 0.05)) }) },
+    { subject: 'mech', id: 'energy', score: t => (has(t, /работа\s+силы|свободн[а-яёa-z0-9]*\s+падени|потенциальн[а-яёa-z0-9]*\s+энерг|кинетическ[а-яёa-z0-9]*\s+энерг/i) ? 8 : 0),
+      fill: (t, v) => ({ mode: has(t, /работа\s+силы|угол|cos/i) ? 'work' : 'freefall',
+        m: String(byUnit(v, /кг/, nums(v)[0] ?? 2)), h: String(byUnit(v, /^м$/, nums(v)[1] ?? 10)),
+        F: String(byUnit(v, /^(н|кн)$/, nums(v)[2] ?? 50)), s: String(nums(v)[3] ?? 4),
+        alpha: String(nums(v)[4] ?? 60), g: '9.81' }) },
+    { subject: 'mech', id: 'lever', score: t => (has(t, /рычаг|плеч[а-яёa-z0-9]*\s+сил|равновесие\s+момент/i) ? 8 : 0),
+      fill: (t, v) => ({ F1: String(byUnit(v, /^(н|кн)$/, nums(v)[0] ?? 100)),
+        l1: String(byUnit(v, /^м$/, nums(v)[1] ?? 0.3)), l2: String(nums(v)[2] ?? 1.2) }) },
+    { subject: 'mech', id: 'hydro', score: t => (has(t, /гидро_stat|гидростат|давлен[а-яёa-z0-9]*\s+жидкост|архимед|выталкивающ/i) ? 8 : 0),
+      fill: (t, v) => ({ mode: has(t, /архимед|выталкивающ|объём/i) ? 'archimedes' : 'pressure',
+        rho: String(byUnit(v, /кг\/м/, nums(v)[0] ?? 1000)), h: String(byUnit(v, /^м$/, nums(v)[1] ?? 10)),
+        V: String(byUnit(v, /м³|м\^3/, nums(v)[2] ?? 0.002)), g: '9.81' }) },
+
+    /* --- ХИМИЯ --- */
+    { subject: 'chem', id: 'acidbase', score: t => (has(t, /\bph\b|кислот|щелоч|водородн[а-яёa-z0-9]*\s+показат/i) ? 8 : 0),
+      fill: (t, v) => ({ kind: has(t, /щелоч|основан/) ? 'base' : 'acid',
+        C: String(byUnit(v, /моль\/л/, nums(v)[0] ?? 0.01)), z: String(nums(v)[1] ?? 1) }) },
+    { subject: 'chem', id: 'solution', score: t => (has(t, /раствор|концентрац|разбавлен|массов[а-яёa-z0-9]*\s+дол/i) ? 7 : 0),
+      fill: (t, v) => ({ mode: has(t, /разбавлен|c1v1|c₁v₁/i) ? 'dilute' : has(t, /молярн[а-яёa-z0-9]*\s+концентрац/) ? 'molar' : 'mass',
+        mSub: String(nums(v)[0] ?? 20), mSol: String(nums(v)[1] ?? 200),
+        n: String(nums(v)[0] ?? 0.5), V: String(nums(v)[1] ?? 2),
+        m: String(nums(v)[0] ?? 20), M: String(nums(v)[1] ?? 40),
+        C1: String(nums(v)[0] ?? 2), V1: String(nums(v)[1] ?? 0.5), C2: String(nums(v)[2] ?? 0.5) }) },
+    { subject: 'chem', id: 'molar', score: t => (has(t, /молярн[а-яёa-z0-9]*\s+масс|количеств[а-яёa-z0-9]*\s+веществ|молей|ν\s*=\s*m\/m/i) ? 7 : 0),
+      fill: (t, v) => ({ formula: extractFormula(t) || 'H2SO4', m: String(byUnit(v, /^г$/, nums(v)[0] ?? 9.8)) }) },
+    { subject: 'chem', id: 'stoich', score: t => (has(t, /стехиометр|реакц|уравнени[а-яёa-z0-9]*\s+реакц/i) ? 6 : 0),
+      fill: (t, v) => ({ reaction: '0', from: 'H2', to: 'H2O', mass: String(byUnit(v, /^г$/, nums(v)[0] ?? 16)) }) },
+
+    /* --- ИНФОРМАТИКА --- */
+    { subject: 'cs', id: 'radix', score: t => (has(t, /систем[а-яёa-z0-9]*\s+счислен|двоичн|восьмерич|шестнадцатерич|перевести\s+числ/i) ? 8 : 0),
+      fill: (t, v) => {
+        const targetBase = has(t, /в\s+двоичн/) ? 2 : has(t, /в\s+восьмеричн/) ? 8
+          : has(t, /в\s+шестнадцатеричн/) ? 16 : has(t, /в\s+десятичн/) ? 10 : 0;
+        const sourceBase = has(t, /двоичн/) ? 2 : has(t, /восьмеричн/) ? 8
+          : has(t, /шестнадцатеричн/) ? 16 : Number(nums(v).find(x => x >= 2 && x <= 16)) || 2;
+        const valStr = String(nums(v)[0] ?? 45);
+        const invalidForSource = new RegExp('[' + '0123456789ABCDEF'.slice(sourceBase) + ']').test(valStr.toUpperCase());
+        const toDec = targetBase === 10 || (has(t, /в\s+десятичн|из\s+основания/) && !invalidForSource);
+        return { dir: toDec ? 'toDec' : 'fromDec', value: valStr,
+          base: String(toDec ? sourceBase : (targetBase || sourceBase)) };
+      } },
+    { subject: 'cs', id: 'gcd', score: t => (has(t, /\bнод\b|\bнок\b|евклид|наибольший\s+общий/i) ? 9 : 0),
+      fill: (t, v) => ({ a: String(nums(v)[0] ?? 252), b: String(nums(v)[1] ?? 96) }) },
+    { subject: 'cs', id: 'factors', score: t => (has(t, /прост[а-яёa-z0-9]*\s+множител|разложени[а-яёa-z0-9]*\s+на\s+прост/i) ? 9 : 0),
+      fill: (t, v) => ({ n: String(nums(v)[0] ?? 360) }) },
+    { subject: 'cs', id: 'info', score: t => (has(t, /количеств[а-яёa-z0-9]*\s+информац|информационн[а-яёa-z0-9]*\s+сообщ|\bбит\b|состояни/i) ? 8 : 0),
+      fill: (t, v) => ({ dir: has(t, /по\s+числу\s+бит|из\s+бит/) ? 'toN' : 'toBits',
+        N: String(nums(v).find(x => x >= 2) ?? 256), k: String(nums(v).find(x => x <= 64) ?? 8) }) },
+
+    /* --- БИОЛОГИЯ --- */
+    { subject: 'biology', id: 'growth', score: t => (has(t, /рост\s+популяц|клеточн[а-яёa-z0-9]*\s+популяц|время\s+генерац|удвоени[а-яёa-z0-9]*\s+клет|бактери/i) ? 9 : 0),
+      fill: (t, v) => ({ N0: String(nums(v)[0] ?? 1000), g: String(nums(v)[1] ?? 2), t: String(nums(v)[2] ?? 10) }) },
+    { subject: 'biology', id: 'hardy', score: t => (has(t, /харди|вайберг|частот[а-яёa-z0-9]*\s+аллел|генотип/i) ? 9 : 0),
+      fill: (t, v) => ({ p: String(nums(v)[0] ?? 0.7) }) },
+
+    /* --- ФИЗХИМИЯ --- */
+    { subject: 'physchem', id: 'nernst', score: t => (has(t, /нернст|электродн[а-яёa-z0-9]*\s+потенциал|гальван[а-яёa-z0-9]*\s+элемент/i) ? 9 : 0),
+      fill: (t, v) => ({ E0: String(nums(v)[0] ?? 1.1), n: String(nums(v)[1] ?? 2), Q: String(nums(v)[2] ?? 0.01) }) },
+    { subject: 'physchem', id: 'gas', score: t => (has(t, /закон\s+менделеева|уравнени[а-яёa-z0-9]*\s+состоян[а-яёa-z0-9]*\s+идеальн[а-яёa-z0-9]*\s+газа|давлен[а-яёa-z0-9]*\s+газа/i) ? 8 : 0),
+      fill: (t, v) => ({ n: String(nums(v)[0] ?? 2), R: '8.314', T: String(nums(v)[1] ?? 300), V: String(byUnit(v, /м³|м\^3|л/, nums(v)[2] ?? 0.05)) }) }
+  ];
+
+  function extractExpr(t) {
+    const m = /(?:f\(x\)\s*=|выражени[ея]\s*|функци[яи]\s*|:\s*)([0-9x+\-*/^().\sa-z]+)/i.exec(t);
+    if (m) {
+      const ex = m[1].trim().replace(/[−–]/g, '-').replace(/\s+/g, '');
+      if (/[0-9x]/.test(ex) && /[+\-*/^]/.test(ex)) return ex;
+    }
+    const plain = /^\s*([0-9x+\-*/^().\s]+)\s*$/.exec(t);
+    if (plain && /[+\-*/^]/.test(plain[1])) return plain[1].replace(/\s+/g, '');
+    return '';
+  }
+  function extractFormula(t) {
+    const m = /\b([A-Z][a-z]?(?:\d+[A-Z][a-z]?(?:\d+)?)*|[A-Z][a-z]\d+)\b/.exec(t);
+    return m ? m[1] : '';
+  }
+
+  /* Поиск среди 485 формульных задач по совпадению слов */
+  function formulaCandidates(t) {
+    const words = t.replace(/[^а-яёa-z0-9\s]/gi, ' ').split(/\s+/)
+      .filter(w => w.length >= 3 && !/^(как|что|если|найти|задача|при|для|или|или|это| buffalo)$/.test(w));
+    if (!words.length) return [];
+    const list = root.ScienceFormulaSolvers || [];
+    return list.map(d => {
+      const hay = norm(d.name + ' ' + (d.subject || '') + ' ' + (d.chapter || ''));
+      let s = 0;
+      words.forEach(w => { if (hay.includes(norm(w))) s += norm(w).length >= 5 ? 3 : 1; });
+      return { d, s };
+    }).filter(x => x.s >= 3).sort((a, b) => b.s - a.s).slice(0, 5);
+  }
+
+  function analyze(text, forced) {
+    const raw = String(text || '').trim();
+    const t = norm(raw);
+    const vals = extractValues(t);
+    if (!raw) return { ok: false, message: 'Опишите задачу или введите выражение — я выберу формулу и решу пошагово.' };
+
+    const scored = RULES.map(r => ({ r, s: typeof r.score === 'function' ? r.score(t) : 0 }))
+      .filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+    let best = scored[0];
+    if (forced && forced.id && forced.mode !== 'formula') {
+      const fr = RULES.find(r => r.subject === forced.subject && r.id === forced.id);
+      if (fr) { best = { r: fr, s: 9 }; }
+    }
+    const alternatives = scored.filter(x => !best || x.r !== best.r).slice(0, 3).map(x => x.r);
+
+    if (best && best.s >= 5) {
+      const r = best.r;
+      let inputs = r.parse ? r.parse(t) : null;
+      let used = 'parse';
+      if (!inputs) { inputs = r.fill(t, vals); used = 'fill'; }
+      try {
+        const solution = E.runSolver(r.subject, r.id, inputs);
+        solution.title = solution.title || raw.slice(0, 70);
+        solution.statement = raw;
+        return {
+          ok: true, mode: 'base', subject: r.subject, solverId: r.id, inputs,
+          solution, confidence: Math.min(99, 55 + best.s * 5),
+          matched: (vals || []).slice(0, 6).map(x => x.raw),
+          alternatives: alternatives.map(a => ({ subject: a.subject, id: a.id })),
+          method: 'Локальный анализ: «' + SUBJECT_NAMES[r.subject] + '» · ' +
+            ((E.SOLVERS[r.subject].find(s => s.id === r.id) || {}).name || r.id) +
+            (used === 'parse' ? ' (уравнение распознано точно)' : ' (величины извлечены из условия)')
+        };
+      } catch (err) {
+        return { ok: false, message: 'Распознано: ' + (SUBJECT_NAMES[r.subject] || '') + ', но не хватает данных: ' + err.message,
+          subject: r.subject, solverId: r.id, inputs, alternatives: alternatives.map(a => ({ subject: a.subject, id: a.id })) };
+      }
+    }
+
+    /* Попытка подобрать формулу из 485 */
+    if (forced && forced.mode === 'formula') {
+      try {
+        const def = (root.ScienceFormulaSolvers || []).find(d => d.id === forced.id);
+        if (def && def.fields) {
+          const inputs = {};
+          def.fields.forEach((f, i) => { inputs[f.key] = vals[i] !== undefined ? String(vals[i].value) : f.value; });
+          const sol = root.runFormulaSolver(def.id, inputs);
+          sol.statement = raw;
+          return { ok: true, mode: 'formula', subject: def.subject, solverId: def.id, inputs, solution: sol,
+            confidence: 80, matched: vals.slice(0, 6).map(x => x.raw), alternatives: [],
+            method: 'Выбранный формульный движок: «' + def.name + '»' };
+        }
+      } catch (e) {}
+    }
+    const cands = formulaCandidates(t);
+    if (cands.length) {
+      for (const { d } of cands) {
+        if (!d.fields || !d.fields.length) continue;
+        const valsStr = vals.map(x => String(x.value));
+        const inputs = {};
+        d.fields.forEach((f, i) => { inputs[f.key] = valsStr[i] !== undefined ? valsStr[i] : f.value; });
+        try {
+          const sol = root.runFormulaSolver(d.id, inputs);
+          sol.statement = raw;
+          return { ok: true, mode: 'formula', subject: d.subject, solverId: d.id, inputs, solution: sol,
+            confidence: 62, matched: vals.slice(0, 6).map(x => x.raw),
+            alternatives: cands.slice(1, 4).map(x => ({ mode: 'formula', subject: x.d.subject, id: x.d.id })),
+            method: 'Подбор по справочнику: «' + d.name + '» из ' + (SUBJECT_NAMES[d.subject] || d.subject) };
+        } catch (e) {}
+      }
+    }
+
+    return {
+      ok: false, message: 'Не удалось уверенно определить формулу по условию. Уточните величину и единицы (например: «скорость 10 м/с за 5 с») или откройте нужный предмет в обычном решателе.',
+      suggestions: ['Реши уравнение 2x^2 - 3x - 2 = 0', 'Сила 30 Н, масса 5 кг, найди ускорение', 'Напряжение 220 В, сопротивление 44 Ом — найди ток', 'Построй эпюры для балки длиной 4 м с силой 10000 Н в центре']
+    };
+  }
+
+  /* ---------- Внешний ИИ (по желанию, с ключом пользователя) ---------- */
+  function askExternal(text, cfg) {
+    cfg = cfg || {};
+    const key = String(cfg.key || '').trim();
+    if (!key) return Promise.reject(new Error('Введите API-ключ в настройках ИИ'));
+    const provider = cfg.provider === 'gemini' ? 'gemini' : 'openai';
+    const model = String(cfg.model || '').trim() ||
+      (provider === 'gemini' ? 'gemini-2.0-flash' : 'gpt-4o-mini');
+    const sys = 'Ты — преподаватель точных наук в приложении «Точная наука». Отвечай на русском, пошагово: дано, формула, подстановка, вычисление, ответ и проверка. Используй обычные обозначения (9*10^9 вместо 9e9).';
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => ctl && ctl.abort(), 45000);
+    let url, headers, body;
+    if (provider === 'gemini') {
+      url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
+      headers = { 'Content-Type': 'application/json' };
+      body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text }] }] };
+    } else {
+      url = 'https://api.openai.com/v1/chat/completions';
+      headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key };
+      body = { model, temperature: 0.2, messages: [{ role: 'system', content: sys }, { role: 'user', content: text }] };
+    }
+    return fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined })
+      .then(r => r.text().then(txt => {
+        if (!r.ok) throw new Error('Ошибка API (' + r.status + '): ' + txt.slice(0, 180));
+        const d = JSON.parse(txt);
+        const ans = provider === 'gemini'
+          ? (d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts &&
+             d.candidates[0].content.parts.map(p => p.text || '').join('\n'))
+          : (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content);
+        if (!ans) throw new Error('Пустой ответ от модели');
+        return ans;
+      }))
+      .finally(() => clearTimeout(timer));
+  }
+
+  root.ScienceAI = { analyze, askExternal, SUBJECT_NAMES, extractValues, RULES };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+  <script>
 /* ===================== ТОЧНАЯ НАУКА · интерфейс ===================== */
 (function () {
   'use strict';
@@ -4345,6 +4707,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     solver: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V3"/><path d="M7.5 15h9"/></svg>',
     catalog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>',
     notebook: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h12a2 2 0 0 1 2 2v16H7a2 2 0 0 1-2-2V3z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>',
+    ai: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>',
     reference: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>',
     sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
@@ -4356,6 +4719,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     solver:    { title: 'Решатель задач', sub: '24 универсальных движка и 362 формулы с пошаговым решением' },
     catalog:   { title: 'Каталог задач', sub: 'Готовые подробные решения: от школьной программы до вузовской' },
     notebook:  { title: 'Тетрадь решений', sub: 'Сохранённые разборы, заметки и экспорт для повторения' },
+    ai: { title: 'ИИ решатель', sub: 'Опишите задачу на русском: приложение само выберет формулу и решит пошагово (офлайн), либо подключите внешний ИИ' },
     reference: { title: 'Справочник формул', sub: 'Основные формулы и законы точных наук в одном месте' }
   };
 
@@ -4400,7 +4764,11 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     noteSubject: 'all',
     refQ: '',
     refLevel: 'all',
-    theme: load('es-theme', 'light')
+    theme: load('es-theme', 'light'),
+    ai: {
+      text: '', result: null, error: '', external: '', extBusy: false, settingsOpen: false,
+      provider: load('es-ai-provider', 'openai'), model: load('es-ai-model', ''), key: load('es-ai-key', '')
+    }
   };
 
   function currentSolver() {
@@ -4521,6 +4889,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       ['solver', 'Решатель', 24 + FORMULA_SOLVERS.length],
       ['catalog', 'Каталог задач', CATALOG.length],
       ['notebook', 'Тетрадь', state.notebook.length],
+      ['ai', 'ИИ решатель', ''],
       ['reference', 'Справочник', '']
     ];
     $('#nav').innerHTML = items.map(([id, label, count]) =>
@@ -4843,12 +5212,120 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     return h;
   }
 
+  /* ---------- ИИ решатель (гибрид) ---------- */
+  const AI_EXAMPLES = [
+    'Реши квадратное уравнение 2x^2 - 3x - 2 = 0',
+    'Сила 30 Н, масса 5 кг. Найди ускорение по второму закону Ньютона',
+    'Напряжение 220 В, сопротивление 44 Ом — найди силу тока и мощность',
+    'Построй эпюры для балки длиной 4 м с силой 10000 Н в центре',
+    'Найти производную функции x^3 - 3*x^2 + 2 в точке x = 2',
+    'Сколько будет 15% от 320?'
+  ];
+
+  function aiView() {
+    const a = state.ai, AI = window.ScienceAI;
+    const hasKey = !!(a.key && a.key.trim());
+    let h = '<div class="card" style="margin-bottom:16px">' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">' +
+      badge('ОФЛАЙН · БЕЗ ИНТЕРНЕТА', 'accent') +
+      badge('Все 8 предметов · 485 формул · 33 движка') +
+      (hasKey ? badge('Внешний ИИ подключён', 'accent') : '') + '</div>' +
+      '<p style="color:var(--text-2);margin:0 0 14px">Опишите задачу своими словами на русском: приложение само определит предмет, подберёт формулу, подставит числа и покажет пошаговое решение с эпюрой. Всё работает локально — данные никуда не отправляются. Если нужно объяснить нестандартную задачу, подключите внешний ИИ по своему API-ключу.</p>' +
+      '<form id="ai-form"><textarea id="ai-text" class="textarea" rows="4" placeholder="Например: тело массой 2 кг брошено вертикально вверх со скоростью 10 м/с. Найдите высоту подъёма." style="width:100%;resize:vertical;font-family:inherit">' + esc(a.text) + '</textarea>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">' +
+      '<button type="submit" class="btn btn-primary">' + ICONS.ai + ' Решить задачу</button>' +
+      '<button type="button" class="btn" data-action="ai-clear">Очистить</button>' +
+      '<button type="button" class="btn" data-action="ai-settings">' + (a.settingsOpen ? 'Скрыть настройки ИИ' : 'Настройки внешнего ИИ') + '</button>' +
+      (hasKey ? '<button type="button" class="btn" data-action="ai-external"' + (a.extBusy ? ' disabled' : '') + '>' + (a.extBusy ? 'Запрос…' : 'Спросить внешний ИИ') + '</button>' : '') +
+      '</div></form></div>';
+
+    h += '<div class="card" style="margin-bottom:16px"><div style="font-size:12.5px;color:var(--text-3);margin-bottom:8px">Примеры запросов (нажмите, чтобы подставить):</div><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+      AI_EXAMPLES.map((ex, i) => '<button type="button" class="btn btn-sm" data-action="ai-example" data-id="' + i + '">' + esc(ex) + '</button>').join('') +
+      '</div></div>';
+
+    if (a.settingsOpen) {
+      h += '<div class="card" style="margin-bottom:16px"><h3 style="margin:0 0 6px">Внешний ИИ (по желанию)</h3>' +
+        '<p style="color:var(--text-2);font-size:13px;margin:0 0 12px">Ключ хранится только в этом браузере (localStorage) и отправляется напрямую выбранному провайдеру только при нажатии «Спросить внешний ИИ». Без ключа все функции работают офлайн.</p>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">' +
+        '<div class="field"><label>Провайдер</label><select class="input" data-ai-cfg="provider">' +
+        '<option value="openai"' + (a.provider === 'openai' ? ' selected' : '') + '>OpenAI-совместимый API</option>' +
+        '<option value="gemini"' + (a.provider === 'gemini' ? ' selected' : '') + '>Google Gemini</option></select></div>' +
+        '<div class="field"><label>Модель (необязательно)</label><input class="input" data-ai-cfg="model" value="' + esc(a.model) + '" placeholder="gpt-4o-mini / gemini-2.0-flash"></div>' +
+        '<div class="field"><label>API-ключ</label><input class="input" type="password" data-ai-cfg="key" value="' + esc(a.key) + '" placeholder="sk-..."></div>' +
+        '</div><div style="margin-top:12px"><button type="button" class="btn btn-primary" data-action="ai-save-settings">Сохранить настройки</button></div></div>';
+    }
+
+    if (a.error) {
+      h += '<div class="card empty"><div class="big">?</div><h3>Не удалось распознать задачу</h3><p>' + esc(a.error) + '</p>' +
+        (a.suggestions ? '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:12px">' +
+          a.suggestions.map((s, i) => '<button type="button" class="btn btn-sm" data-action="ai-example" data-text="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div>' : '') +
+        '</div>';
+    }
+
+    if (a.result) {
+      const r = a.result, sol = r.solution;
+      const actions = '<button type="button" class="btn btn-sm btn-primary" data-action="ai-save-result">В тетрадь</button>' +
+        '<button type="button" class="btn btn-sm" data-action="ai-copy-result">Копировать</button>' +
+        '<button type="button" class="btn btn-sm" data-action="ai-print-result">Печать</button>' +
+        (r.mode === 'base' ? '<button type="button" class="btn btn-sm" data-action="ai-open-engine">Открыть в решателе</button>' : '');
+      h += '<div class="card" style="margin-bottom:14px;background:var(--bg-2);border-color:var(--border)">' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px">' +
+        badge('Офлайн-разбор', 'accent') + badge('Уверенность ~' + r.confidence + '%') +
+        '<span style="color:var(--text-2)">' + esc(r.method || '') + '</span>' +
+        (r.matched && r.matched.length ? '<span style="color:var(--text-3)">Распознано: ' + esc(r.matched.join(', ')) + '</span>' : '') +
+        '</div>' +
+        (r.alternatives && r.alternatives.length ? '<div style="margin-top:8px;font-size:12px;color:var(--text-3)">Другие варианты: ' +
+          r.alternatives.map((al, i) => '<button type="button" class="btn btn-sm" data-action="ai-alt" data-id="' + i + '" style="margin-left:4px">' +
+            esc((AI.SUBJECT_NAMES[al.subject] || al.subject) + ': ' + (al.id || '')) + '</button>').join('') + '</div>' : '') +
+        '</div>';
+      h += '<div class="card">' + solutionBody(sol, { actions }) + '</div>';
+    }
+
+    if (a.external) {
+      const md = String(a.external).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/^###\s*(.+)$/gm, '<h4>$1</h4>')
+        .replace(/^##\s*(.+)$/gm, '<h3>$1</h3>');
+      h += '<div class="card"><div class="result-head"><div><h2>Ответ внешнего ИИ</h2>' +
+        '<div class="badges">' + badge(a.provider === 'gemini' ? 'Gemini' : 'OpenAI-совместимый API') + '</div></div>' +
+        '<div class="result-actions no-print"><button type="button" class="btn btn-sm" data-action="ai-copy-external">Копировать</button></div></div>' +
+        '<div style="white-space:pre-wrap;line-height:1.65;margin-top:14px">' + md + '</div></div>';
+    }
+    return h;
+  }
+
+  function runAiLocal() {
+    const a = state.ai;
+    a.text = ($('#ai-text') || {}).value || a.text;
+    if (!a.text.trim()) { toast('Введите условие задачи'); return; }
+    const out = window.ScienceAI.analyze(a.text);
+    a.result = out.ok ? out : null;
+    a.error = out.ok ? '' : out.message;
+    a.suggestions = out.suggestions || null;
+    a.alternatives = out.alternatives || [];
+    a.external = '';
+    render();
+    const el = document.querySelector('.result-head');
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function runAiExternal() {
+    const a = state.ai;
+    a.text = ($('#ai-text') || {}).value || a.text;
+    if (!a.text.trim()) { toast('Введите условие задачи'); return; }
+    if (!a.key) { a.settingsOpen = true; render(); toast('Сначала введите API-ключ'); return; }
+    a.extBusy = true; a.external = ''; render();
+    window.ScienceAI.askExternal(a.text, { provider: a.provider, model: a.model, key: a.key })
+      .then(ans => { a.extBusy = false; a.external = ans; a.error = ''; render(); })
+      .catch(err => { a.extBusy = false; a.error = err.message || 'Ошибка запроса к внешнему ИИ'; render(); });
+  }
+
   /* ---------- Общий рендер ---------- */
   function render() {
     renderNav();
     $('#main').innerHTML = state.view === 'solver' ? solverView()
       : state.view === 'catalog' ? catalogView()
-        : state.view === 'notebook' ? notebookView() : referenceView();
+        : state.view === 'notebook' ? notebookView()
+          : state.view === 'ai' ? aiView() : referenceView();
     if (state.drawerId) renderDrawer();
     refreshDynamicOptions();
   }
@@ -4900,6 +5377,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
 
   document.addEventListener('submit', e => {
     if (e.target && e.target.id === 'solver-form') { e.preventDefault(); runCurrentSolver(); }
+    else if (e.target && e.target.id === 'ai-form') { e.preventDefault(); runAiLocal(); }
   });
   document.addEventListener('input', e => {
     const t = e.target;
@@ -4911,6 +5389,8 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       const n = state.notebook.find(x => x.id === t.dataset.id);
       if (n) { n.note = t.value; save('es-notebook', state.notebook); }
     }
+    else if (t.id === 'ai-text') { state.ai.text = t.value; }
+    else if (t.dataset && t.dataset.aiCfg) { state.ai[t.dataset.aiCfg] = t.value; }
     else if (t.dataset && t.dataset.field) { state.inputs[t.dataset.field] = t.value; }
   });
   document.addEventListener('change', e => {
@@ -4935,6 +5415,33 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     if (act === 'overlay-close') { if (e.target === el) { state.drawerId = null; renderDrawer(); } return; }
     switch (act) {
       case 'view': state.view = el.dataset.view; state.drawerId = null; render(); break;
+      case 'ai-example': state.ai.text = el.dataset.text || AI_EXAMPLES[Number(el.dataset.id) || 0]; render(); break;
+      case 'ai-clear': state.ai.text = ''; state.ai.result = null; state.ai.error = ''; state.ai.external = ''; render(); break;
+      case 'ai-settings': state.ai.settingsOpen = !state.ai.settingsOpen; render(); break;
+      case 'ai-save-settings': {
+        const g = k => { const n = document.querySelector('[data-ai-cfg="' + k + '"]'); return n ? n.value : state.ai[k]; };
+        state.ai.provider = g('provider'); state.ai.model = g('model'); state.ai.key = g('key');
+        save('es-ai-provider', state.ai.provider); save('es-ai-model', state.ai.model); save('es-ai-key', state.ai.key);
+        render(); toast(state.ai.key ? 'Настройки ИИ сохранены' : 'Настройки сохранены (внешний ИИ отключён)'); break;
+      }
+      case 'ai-external': runAiExternal(); break;
+      case 'ai-alt': {
+        const al = (state.ai.result && state.ai.result.alternatives || [])[Number(el.dataset.id)];
+        if (al) { state.ai.error = ''; state.ai.result = window.ScienceAI.analyze(state.ai.text, al); }
+        render(); break;
+      }
+      case 'ai-open-engine': {
+        const r = state.ai.result;
+        if (r && r.mode === 'base') {
+          setSolver(r.subject, r.solverId, Object.assign({}, r.inputs));
+          toast('Открыт движок: ' + r.solution.title);
+        }
+        break;
+      }
+      case 'ai-save-result': if (state.ai.result) saveToNotebook(state.ai.result.solution, 'ai', null); break;
+      case 'ai-copy-result': if (state.ai.result) navigator.clipboard.writeText(solutionToText(state.ai.result.solution)).then(() => toast('Решение скопировано')); break;
+      case 'ai-print-result': if (state.ai.result) printHtml('<h1>' + esc(state.ai.result.solution.title) + '</h1>' + solutionBody(state.ai.result.solution)); break;
+      case 'ai-copy-external': if (state.ai.external) navigator.clipboard.writeText(state.ai.external).then(() => toast('Ответ скопирован')); break;
       case 'subject': state.subject = el.dataset.subject;
         state.solverId = state.solverMode === 'formula'
           ? (FORMULA_SOLVERS.find(d => d.subject === state.subject) || {}).id
