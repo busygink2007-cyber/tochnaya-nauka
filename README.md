@@ -52,10 +52,18 @@
 
 Адрес обновлений хранится в `localStorage.es-update-url` и меняется в приложении
 (кнопка версии в правом нижнем углу). По умолчанию используется постоянный адрес
-`https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/`.
+`https://busygink2007-cyber.github.io/tochnaya-nauka/` (GitHub Pages, HTTPS; зеркало — `https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/`).
 
 Публикация: `python3 publish_update.py --github <TOKEN> <USER/REPO> --notes "…"` —
 обновляет `version.json` и `TochnayaNauka.html`; готовые APK/EXE выкладываются в Release.
+
+### iPhone / iOS и браузер по HTTPS (PWA)
+
+**Постоянная HTTPS-ссылка:** <https://busygink2007-cyber.github.io/tochnaya-nauka/>
+
+Откройте её в **Safari на iPhone** → кнопка «Поделиться» → **«На экран «Домой»»** → «Добавить».
+Приложение откроется в отдельном окне без адресной строки, работает офлайн после первой загрузки
+и само обновляется каждые 10 минут. Та же ссылка подходит для Android/Windows в браузере.
 
 ### Постоянные ссылки на установщики (без срока действия)
 
@@ -88,6 +96,7 @@
 - `catalog.js` — каталог из 44 задач
 - `ai_solver.js` — гибридный ИИ-решатель (офлайн + внешний API + зрение)
 - `updater.js`, `version.json`, `publish_update.py` — автообновление и публикация
+- `sw.js`, `manifest.webmanifest`, `icon-192.png`, `icon-512.png` — PWA для HTTPS (GitHub Pages / iPhone)
 - `android/MainActivity.java`, `android/AndroidManifest.xml`, `build_apk.py` — Android-обёртка
 - `sopromat_check_task.md`, `sopromat_training_tests.js` — контрольная задача и обучающие тесты ИИ
 - `TochnayaNauka.html`, `TochnayaNauka.exe`, `TochnayaNauka.apk` — готовые сборки
