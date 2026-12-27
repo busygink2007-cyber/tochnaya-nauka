@@ -359,7 +359,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
    ========================================================================== */
 (function (root) {
   'use strict';
-  const APP_VERSION = '2026.12.27.8';
+  const APP_VERSION = '2026.12.27.9';
   const DEFAULT_BASE = 'https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/';
   const K_URL = 'es-update-url';
   const K_CACHE_VER = 'es-update-cache-ver';
@@ -2492,6 +2492,21 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
         { key: 'a', label: 'Позиция силы a, м', placeholder: '1.5' },
         { key: 'N0', label: 'Осевая сила N₀, Н', placeholder: '20000' }],
         defaults: { scheme: 'simple-center', L: '4', F: '10000', q: '2000', a: '1.5', N0: '20000' } },
+      { id: 'beam-general', name: 'Общая балка: эпюры Q и M (sopromatu.net)', icon: 'Q,M', fields: [
+        { key: 'scheme', label: 'Схема опирания', type: 'select', options: [
+          ['simple','Двухопорная балка'],
+          ['simple-left','Двухопорная балка, консоль слева'],
+          ['simple-right','Двухопорная балка, консоль справа'],
+          ['double-overhang','Двухконсольная балка'],
+          ['fixed-left','Заделка слева'],
+          ['fixed-right','Заделка справа']] },
+        { key: 'L', label: 'Полная длина L', placeholder: '3' },
+        { key: 'xA', label: 'Левая опора xA', placeholder: '0' },
+        { key: 'xB', label: 'Правая опора xB', placeholder: '3' },
+        { key: 'q', label: 'Распределённые q: участок=значение', placeholder: '1-2=1', wide: true },
+        { key: 'F', label: 'Сосредоточенные силы F: x=значение', placeholder: '1=-1; 2=2', wide: true },
+        { key: 'M', label: 'Внешние моменты M: x=значение (или значение)', placeholder: '0=2; 3=2', wide: true }],
+        defaults: { scheme: 'simple', L: '3', xA: '0', xB: '3', q: '1-2=1', F: '1=-1; 2=2', M: '0=2; 3=2' } },
       { id: 'tension', name: 'Растяжение и сжатие стержня', icon: 'σ=N/A', fields: [
         { key: 'N', label: 'Сила N, Н' }, { key: 'L', label: 'Длина L, м' },
         { key: 'E', label: 'Модуль Юнга E, Па' }, { key: 'A', label: 'Площадь A, м²' }],
@@ -2695,6 +2710,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     });
   };
   const ENGINES = Object.assign({}, MATH, PHYS, MECH, CHEM, CS, NEW);
+  ENGINES['beam-general'] = inp => root.BeamGeneral.solution(inp);
 
   function runSolver(subject, solverId, inputs) {
     const engine = ENGINES[solverId];
@@ -3401,6 +3417,378 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
   }
 
   root.ScienceDiagrams = { functionSVG, barSVG, beamSVG, beamAnalysis, diagramFor, formulaDiagram, SCHEMES };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+  <script>
+/* ==========================================================================
+   ТОЧНАЯ НАУКА · Универсальный расчёт статически определимых балок
+   По методике и примеру sopromatu.net/beam :
+     · 6 схем опирания (2 опоры, консоли слева/справа/две, заделка слева/справа)
+     · несколько распределённых нагрузок q, сосредоточенных сил F и моментов M
+     · знаки по сайту: q, F вниз «+», вверх «−»; момент по часовой стрелке «+»
+     · реакции опор, пошаговое решение, эпюры Q и M (M вниз на растянутом волокне)
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  const E = root.ScienceEngine;
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  const SCHEMES = {
+    simple:           'Двухопорная балка',
+    'simple-left':    'Двухопорная балка, консоль слева',
+    'simple-right':   'Двухопорная балка, консоль справа',
+    'double-overhang':'Двухконсольная балка',
+    'fixed-left':     'Заделка слева',
+    'fixed-right':    'Заделка справа'
+  };
+
+  /* Пример из инструкции sopromatu.net/beam/help/1.jpg
+     q = 1, a = 1 (параметрические единицы P = qa, ℓ = a):
+     два внешних момента +2qa² (по часовой стрелке) на концах,
+     сила qa вверх в точке a, q вниз на [a, 2a], сила 2qa вниз в точке 2a.
+     Проверка сайта: Qmax = 2.833 P ; Mmax = 2 Pℓ ; R_A = −0.833 P ; R_B = 2.833 P. */
+  const EXAMPLE = {
+    scheme: 'simple', L: '3',
+    xA: '0', xB: '3',
+    q: '1-2=1', F: '1=-1; 2=2', M: '0=2; 3=2',
+    E: '', I: '',
+    source: 'https://sopromatu.net/beam/help/'
+  };
+
+  function fmt(x, d) {
+    if (!Number.isFinite(x)) return '—';
+    if (Math.abs(x) < 1e-10) x = 0;
+    const k = d === undefined ? 4 : d;
+    if (Math.abs(x) >= 1e6 || (Math.abs(x) < 1e-3 && x !== 0)) {
+      return Number(x.toPrecision(k)).toExponential(2).replace('e+', '·10^').replace('e-', '·10^−');
+    }
+    return Number(x.toPrecision(k + 2)).toString();
+  }
+  function num(v, fb) {
+    if (v === undefined || v === null || String(v).trim() === '') return fb;
+    const s = String(v).trim().replace(',', '.');
+    let n = Number(s);
+    if (!Number.isFinite(n)) {
+      try { n = E.evaluate(s.replace(/[−–]/g, '-').replace(/\*/g, '*')); } catch (e) { n = NaN; }
+    }
+    return Number.isFinite(n) ? n : fb;
+  }
+  function parsePairs(str, kind) {
+    const out = [];
+    String(str || '').split(/[;,]/).forEach(part => {
+      const p = part.trim(); if (!p) return;
+      let m;
+      if (kind === 'q') {
+        m = /^(-?[\d.]+)\s*[-–:]\s*(-?[\d.]+)\s*=\s*([+-]?[^,\s]+)$/.exec(p);
+        if (m) { const a = num(m[1], NaN), b = num(m[2], NaN), v = num(m[3], NaN);
+          if ([a, b, v].every(Number.isFinite)) out.push({ a: Math.min(a, b), b: Math.max(a, b), v }); }
+      } else {
+        m = /^(-?(?:\d+(?:\.\d+)?|\*?10\^?-?\d+|[^=]+))\s*[=:]\s*([+-]?[^,\s]+)$/.exec(p)
+          || /^([+-]?[^=,\s]+)\s*@\s*([+-]?[^,\s]+)$/.exec(p);
+        if (m) {
+          let x, v;
+          if (kind === 'M' && !p.includes('=') && !p.includes('@')) { x = NaN; v = num(p, NaN); }
+          else if (p.includes('@')) { v = num(m[1], NaN); x = num(m[2], NaN); }
+          else { x = num(m[1], NaN); v = num(m[2], NaN); }
+          if (Number.isFinite(v)) out.push({ x, v });
+        }
+      }
+    });
+    return out;
+  }
+
+  function analyze(inp) {
+    inp = inp || {};
+    const L = Math.max(0.01, num(inp.L, 3));
+    const scheme = SCHEMES[inp.scheme] ? inp.scheme : 'simple';
+    let xA = num(inp.xA, 0), xB = num(inp.xB, L);
+    if (scheme === 'simple') { xA = 0; xB = L; }
+    else if (scheme === 'simple-left') { xA = Math.min(Math.max(0.01, num(inp.xA, L * 0.2)), L * 0.8); xB = L; }
+    else if (scheme === 'simple-right') { xA = 0; xB = Math.min(Math.max(L * 0.2, num(inp.xB, L * 0.8)), L * 0.99); }
+    else if (scheme === 'double-overhang') {
+      xA = Math.min(Math.max(0.01, num(inp.xA, L * 0.2)), L * 0.45);
+      xB = Math.min(Math.max(L * 0.55, num(inp.xB, L * 0.8)), L * 0.99);
+    } else if (scheme === 'fixed-left') { xA = 0; xB = 0; }
+    else { xA = L; xB = L; }
+
+    const quads = parsePairs(inp.q, 'q').map(o => ({ a: Math.max(0, o.a), b: Math.min(L, o.b), v: o.v }))
+      .filter(o => o.b > o.a && Number.isFinite(o.v));
+    const forces = parsePairs(inp.F, 'F').map(o => ({ x: Math.max(0, Math.min(L, o.x)), v: o.v }))
+      .filter(o => Number.isFinite(o.v));
+    const moments = parsePairs(inp.M, 'M').map((o, i) => ({
+      x: Number.isFinite(o.x) ? Math.max(0, Math.min(L, o.x)) : (i === 0 ? 0 : L),
+      v: o.v
+    })).filter(o => Number.isFinite(o.v));
+
+    /* Внутреннее представление: вверх «+», момент против часовой «+» */
+    const upForces = forces.map(f => ({ x: f.x, p: -f.v }));
+    const downQ = quads.map(q => ({ a: q.a, b: q.b, v: q.v }));
+    const ccwMoments = moments.map(m => ({ x: m.x, m: -m.v }));
+
+    const totalF = upForces.reduce((s, f) => s + f.p, 0)
+      - downQ.reduce((s, q) => s + q.v * (q.b - q.a), 0);
+    const momentAbout = x0 =>
+      upForces.reduce((s, f) => s + f.p * (f.x - x0), 0)
+      - downQ.reduce((s, q) => s + q.v * (q.b - q.a) * ((q.a + q.b) / 2 - x0), 0)
+      + ccwMoments.reduce((s, m) => s + m.m, 0);
+
+    const isFixed = scheme === 'fixed-left' || scheme === 'fixed-right';
+    let RA = 0, RB = 0, Mfix = 0;
+    if (isFixed) {
+      RA = -totalF;
+      const xFix = scheme === 'fixed-left' ? 0 : L;
+      Mfix = -momentAbout(xFix);
+    } else {
+      RB = -momentAbout(xA) / (xB - xA);
+      RA = -totalF - RB;
+    }
+
+    /* Q(x) = сумма вертикальных сил слева от сечения (вверх «+»)
+       M(x) = сумма моментов левых сил относительно сечения (положительный изгиб «+») */
+    function Q(x) {
+      let s = 0;
+      if (!isFixed || scheme === 'fixed-left') s += RA;
+      else if (x >= L - 1e-9) s += RA;
+      if (!isFixed) s += RB * (x >= xB ? 1 : 0);
+      upForces.forEach(f => { if (f.x < x - 1e-9) s += f.p; });
+      downQ.forEach(q => { s -= q.v * Math.max(0, Math.min(x, q.b) - q.a); });
+      return s;
+    }
+    function M(x) {
+      let s = 0;
+      if (!isFixed || scheme === 'fixed-left') s += RA * x;
+      if (!isFixed && x >= xB) s += RB * (x - xB);
+      upForces.forEach(f => { if (f.x < x - 1e-9) s += f.p * (x - f.x); });
+      downQ.forEach(q => {
+        const len = Math.max(0, Math.min(x, q.b) - q.a);
+        if (len > 0) s -= q.v * len * (x - (q.a + Math.min(x, q.b)) / 2);
+      });
+      ccwMoments.forEach(m => { if (m.x < x - 1e-9) s -= m.m; });
+      if (isFixed && scheme === 'fixed-left') s -= Mfix;
+      if (isFixed && scheme === 'fixed-right' && x >= L - 1e-9) s -= Mfix;
+      return s;
+    }
+
+    /* Характерные точки: концы, опоры,грузки, нули Q (экстремумы M) */
+    const keys = [0, L];
+    if (!isFixed) keys.push(xA, xB);
+    forces.forEach(f => keys.push(f.x));
+    moments.forEach(m => keys.push(m.x));
+    downQ.forEach(q => { keys.push(q.a, q.b); });
+    /* нули Q на каждом интервале между разрывами */
+    const cuts = keys.slice().sort((a, b) => a - b);
+    const uniq = [];
+    cuts.forEach(v => { if (!uniq.length || Math.abs(v - uniq[uniq.length - 1]) > 1e-7) uniq.push(v); });
+    for (let i = 0; i < uniq.length - 1; i++) {
+      const l = uniq[i], r = uniq[i + 1];
+      const ql = Q(l + 1e-7), qr = Q(r - 1e-7);
+      if (ql * qr < -1e-12) {
+        /* на интервале Q линейно (равномерная q или постоянная) */
+        const slope = (qr - ql) / (r - l);
+        if (Math.abs(slope) > 1e-12) {
+          const z = l + 1e-7 - ql / slope;
+          if (z > l && z < r) keys.push(z);
+        }
+      }
+    }
+    const allKeys = [];
+    const eps = 1e-6;
+    uniq.forEach(v => {
+      if (v > 0) allKeys.push(Math.max(0, v - eps));
+      allKeys.push(v);
+      if (v < L) allKeys.push(Math.min(L, v + eps));
+    });
+    allKeys.sort((a, b) => a - b);
+    const compact = [];
+    allKeys.forEach(v => { if (!compact.length || Math.abs(v - compact[compact.length - 1]) > 1e-9) compact.push(v); });
+    const maxQ = Math.max(...compact.map(x => Math.abs(Q(x))), 0);
+    const maxM = Math.max(...compact.map(x => Math.abs(M(x))), 0);
+    const label = SCHEMES[scheme];
+    return {
+      inp, L, scheme, label, xA, xB, isFixed,
+      quads: downQ, forces: upForces.map(f => ({ x: f.x, v: -f.p })),
+      moments, RA, RB, Mfix, Q, M, keys: compact, maxQ, maxM,
+      totalF, moment0: momentAbout(0)
+    };
+  }
+
+  function solution(inp) {
+    const b = analyze(inp);
+    const f = x => fmt(x, 4);
+    const steps = [];
+    steps.push({
+      title: '1. Расчётная схема и знаки',
+      formula: b.label + ' ; L = ' + f(b.L),
+      note: 'Нагрузки по sopromatu.net: q и F вниз «+», вверх «−»; момент по часовой стрелке «+», против «−». ' +
+        (b.quads.length ? 'Распределённые: ' + b.quads.map(q => 'q = ' + f(q.v) + ' на [' + f(q.a) + '; ' + f(q.b) + ']').join(' ; ') + '. ' : '') +
+        (b.forces.length ? 'Сосредоточенные: ' + b.forces.map(p => 'F = ' + f(p.v) + ' при x = ' + f(p.x)).join(' ; ') + '. ' : '') +
+        (b.moments.length ? 'Моменты: ' + b.moments.map(m => 'M = ' + f(m.v) + ' при x = ' + f(m.x)).join(' ; ') + '.' : '')
+    });
+    if (b.isFixed) {
+      steps.push({
+        title: '2. Реакция заделки',
+        formula: 'R = ' + f(b.RA) + ' ; Mзаделки = ' + f(b.Mfix),
+        note: 'Из условий равновесия ΣFᵧ = 0 и ΣM = 0 относительно заделки.',
+        result: 'R = ' + f(b.RA) + ' ; Mзаделки = ' + f(b.Mfix)
+      });
+    } else {
+      steps.push({
+        title: '2. Реакции опор',
+        formula: 'ΣM(A) = 0 ⇒ R_B = ' + f(b.RB) + ' ; ΣFᵧ = 0 ⇒ R_A = ' + f(b.RA),
+        note: 'Плечо между опорами: x_B − x_A = ' + f(b.xB - b.xA) + '.',
+        result: 'R_A = ' + f(b.RA) + ' ; R_B = ' + f(b.RB) + ' (проверка: R_A + R_B = ' + f(b.RA + b.RB) + ')'
+      });
+    }
+    steps.push({
+      title: '3. Эпюра поперечной силы Q(x)',
+      formula: 'Q(x) = Σ Fᵧ слева от сечения',
+      note: 'На участках с равномерной нагрузкой Q меняется линейно (dQ/dx = −q), у сосредоточенных сил — скачок на величину силы.',
+      result: 'Qmax = ' + f(b.maxQ) + ' (по модулю)'
+    });
+    steps.push({
+      title: '4. Эпюра изгибающего момента M(x)',
+      formula: 'M(x) = Σ M слева от сечения ; dM/dx = Q',
+      note: 'У сосредоточенных сил и распределённой нагрузки эпюра M непрерывна; у внешнего момента — скачок. Экстремум M там, где Q = 0 или меняет знак.',
+      result: 'Mmax = ' + f(b.maxM) + ' (по модулю)'
+    });
+    const ords = b.keys.filter(x => x === 0 || x === b.L || b.forces.some(p => Math.abs(p.x - x) < 1e-6) ||
+      b.moments.some(m => Math.abs(m.x - x) < 1e-6) || Math.abs(b.Q(Math.min(b.L, x + 1e-6))) < 1e-5 ||
+      !b.isFixed && (Math.abs(x - b.xA) < 1e-6 || Math.abs(x - b.xB) < 1e-6))
+      .map(x => 'x = ' + f(x) + ': Q = ' + f(b.Q(x)) + ' ; M = ' + f(b.M(x))).join(' ; ');
+    steps.push({
+      title: '5. Ординаты в характерных точках',
+      formula: ords,
+      note: 'Значения подписаны на эпюрах ниже; положительный M отложен вниз (на растянутом волокне), как в sopromatu.net.',
+      result: 'max|Q| = ' + f(b.maxQ) + ' ; max|M| = ' + f(b.maxM)
+    });
+    const givens = ['L = ' + f(b.L) + ' м'];
+    b.quads.forEach((q, i) => givens.push('q' + (i + 1) + ' = ' + f(q.v) + ' на [' + f(q.a) + '; ' + f(q.b) + ']'));
+    b.forces.forEach((p, i) => givens.push('F' + (i + 1) + ' = ' + f(p.v) + ' при x = ' + f(p.x)));
+    b.moments.forEach((m, i) => givens.push('M' + (i + 1) + ' = ' + f(m.v) + ' при x = ' + f(m.x)));
+    return {
+      subject: 'sopromat', topic: 'Эпюры Q и M (общая балка)',
+      title: 'Расчёт балки и построение эпюр Q, M',
+      statement: (inp.statement || b.label + ' ; L = ' + f(b.L) + ' ; пример по методике sopromatu.net/beam'),
+      givens, steps,
+      answer: 'max|Q| = ' + f(b.maxQ) + ' ; max|M| = ' + f(b.maxM),
+      check: 'Статическая проверка: сумма вертикальных сил и моментов равна нулю.',
+      hints: ['Знаки: q, F вниз «+», вверх «−»; момент по часовой стрелке «+».',
+        'Положительный изгибающий момент отложен вниз (на растянутом волокне).',
+        'Источник методики и примера: https://sopromatu.net/beam/help/'],
+      graph: svg(b), inputs: inp, tags: ['эпюры', 'балка', 'сопромат']
+    };
+  }
+
+  function svg(b) {
+    const W = 720, PH = 128, HEAD = 30;
+    const pad = { l: 64, r: 28 };
+    const totalH = HEAD + PH * 3;
+    const X = x => pad.l + x / b.L * (W - pad.l - pad.r);
+    const yb = HEAD + PH * 0.62;
+    let out = '<svg viewBox="0 0 ' + W + ' ' + totalH + '" class="plot-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Расчётная схема и эпюры Q, M">';
+    out += '<rect width="' + W + '" height="' + totalH + '" fill="var(--plot-bg)"/>';
+    out += '<text x="' + pad.l + '" y="20" font-size="12.5" font-weight="700" fill="var(--text-2)">' +
+      esc(b.label + ' · L = ' + fmt(b.L, 3) + ' · по sopromatu.net') + '</text>';
+
+    /* Схема */
+    const isFixedL = b.scheme === 'fixed-left', isFixedR = b.scheme === 'fixed-right';
+    out += '<line x1="' + X(0) + '" y1="' + yb + '" x2="' + X(b.L) + '" y2="' + yb + '" stroke="var(--text)" stroke-width="3"/>';
+    if (isFixedL || isFixedR) {
+      const xw = X(isFixedL ? 0 : b.L);
+      out += '<line x1="' + xw + '" y1="' + (HEAD + 18) + '" x2="' + xw + '" y2="' + (HEAD + PH - 18) + '" stroke="var(--text)" stroke-width="2.6"/>';
+      for (let k = 0; k < 7; k++) {
+        const yy = HEAD + 22 + k * 11;
+        const dir = isFixedL ? -1 : 1;
+        out += '<line x1="' + xw + '" y1="' + yy + '" x2="' + (xw + dir * 12) + '" y2="' + (yy - 7) + '" stroke="var(--plot-axis)" stroke-width="1.1"/>';
+      }
+    } else {
+      [b.xA, b.xB].forEach((x, i) => {
+        const xx = X(x);
+        out += '<polygon points="' + xx + ',' + yb + ' ' + (xx - 9) + ',' + (yb + 15) + ' ' + (xx + 9) + ',' + (yb + 15) + '" fill="var(--text)" opacity="0.85"/>';
+        out += '<line x1="' + (xx - 13) + '" y1="' + (yb + 16) + '" x2="' + (xx + 13) + '" y2="' + (yb + 16) + '" stroke="var(--plot-axis)" stroke-width="1.3"/>';
+        if (x > 0.001 && x < b.L - 0.001) out += '<text x="' + xx + '" y="' + (yb + 30) + '" text-anchor="middle" font-size="10" fill="var(--text-3)">' + (i ? 'B' : 'A') + '</text>';
+      });
+    }
+    /* распределённые нагрузки */
+    b.quads.forEach(q => {
+      const x1 = X(q.a), x2 = X(q.b), up = q.v < 0;
+      const yLoad = yb + (up ? 26 : -28);
+      out += '<line x1="' + x1 + '" y1="' + yLoad + '" x2="' + x2 + '" y2="' + yLoad + '" stroke="var(--rose)" stroke-width="1.6"/>';
+      const n = Math.max(3, Math.round((q.b - q.a) / b.L * 10));
+      for (let i = 0; i <= n; i++) {
+        const xx = x1 + (x2 - x1) * i / n;
+        const yEnd = up ? yb - 3 : yb + 3;
+        out += '<line x1="' + xx + '" y1="' + yLoad + '" x2="' + xx + '" y2="' + yEnd + '" stroke="var(--rose)" stroke-width="1.3"/>';
+        out += '<polygon points="' + xx + ',' + (up ? yb - 1 : yb + 1) + ' ' + (xx - 3.5) + ',' + (up ? yb - 9 : yb + 9) + ' ' + (xx + 3.5) + ',' + (up ? yb - 9 : yb + 9) + '" fill="var(--rose)"/>';
+      }
+      out += '<text x="' + ((x1 + x2) / 2) + '" y="' + (up ? yLoad + 22 : yLoad - 5) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--rose)">q = ' + esc(fmt(q.v, 3)) + '</text>';
+    });
+    /* сосредоточенные силы */
+    b.forces.forEach(p => {
+      const xx = X(p.x), up = p.v < 0;
+      const yStart = up ? yb + 30 : yb - 32, yEnd = up ? yb + 4 : yb - 4;
+      out += '<line x1="' + xx + '" y1="' + yStart + '" x2="' + xx + '" y2="' + yEnd + '" stroke="var(--rose)" stroke-width="2.2"/>';
+      out += '<polygon points="' + xx + ',' + (up ? yb + 1 : yb - 1) + ' ' + (xx - 5) + ',' + (up ? yb + 10 : yb - 10) + ' ' + (xx + 5) + ',' + (up ? yb + 10 : yb - 10) + '" fill="var(--rose)"/>';
+      out += '<text x="' + (xx + 7) + '" y="' + (up ? yb + 26 : yb - 22) + '" font-size="10.5" font-weight="700" fill="var(--rose)">F = ' + esc(fmt(p.v, 3)) + '</text>';
+    });
+    /* внешние моменты */
+    b.moments.forEach(m => {
+      const xx = X(m.x), cw = m.v > 0;
+      const yc = yb - 21;
+      out += '<path d="M ' + (xx - 11) + ' ' + (yc + (cw ? -8 : 8)) + ' A 12 12 0 0 ' + (cw ? 1 : 0) + ' ' + (xx + 11) + ' ' + (yc + (cw ? -8 : 8)) + '" fill="none" stroke="var(--amber)" stroke-width="2"/>';
+      out += '<text x="' + xx + '" y="' + (yc + (cw ? -14 : 22)) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--amber)">M = ' + esc(fmt(m.v, 3)) + '</text>';
+    });
+    out += '<line x1="' + X(0) + '" y1="' + (HEAD + PH - 14) + '" x2="' + X(b.L) + '" y2="' + (HEAD + PH - 14) + '" stroke="var(--plot-axis)" stroke-width="1"/>';
+    out += '<text x="' + ((X(0) + X(b.L)) / 2) + '" y="' + (HEAD + PH - 3) + '" text-anchor="middle" font-size="10.5" fill="var(--plot-axis)">L = ' + esc(fmt(b.L, 3)) + '</text>';
+
+    /* Эпюры Q и M */
+    const panels = [
+      { title: 'Эпюра поперечной силы Q', fn: b.Q, color: 'var(--amber)', down: false },
+      { title: 'Эпюра изгибающего момента M (положительный вниз)', fn: b.M, color: 'var(--accent)', down: true }
+    ];
+    panels.forEach((p, idx) => {
+      const top = HEAD + PH * (idx + 1);
+      const y0 = top + PH * 0.48;
+      const amp = Math.min(y0 - top - 22, top + PH - 14 - y0) * 0.94;
+      const vals = [];
+      for (let i = 0; i <= 200; i++) vals.push(p.fn(b.L * i / 200));
+      b.keys.forEach(x => { vals.push(p.fn(x)); vals.push(p.fn(Math.max(0, x - 1e-6))); vals.push(p.fn(Math.min(b.L, x + 1e-6))); });
+      const mx = Math.max(...vals.map(Math.abs), 1e-9);
+      const Y = v => y0 + (p.down ? 1 : -1) * v / mx * amp;
+      out += '<line x1="' + (pad.l - 8) + '" y1="' + top + '" x2="' + (pad.l - 8) + '" y2="' + (top + PH - 4) + '" stroke="var(--border)"/>';
+      out += '<text x="' + pad.l + '" y="' + (top + 15) + '" font-size="11.5" font-weight="700" fill="var(--text-2)">' + esc(p.title) + '</text>';
+      out += '<line x1="' + X(0) + '" y1="' + y0 + '" x2="' + X(b.L) + '" y2="' + y0 + '" stroke="var(--plot-axis)" stroke-width="1.3"/>';
+      const pts = [];
+      for (let i = 0; i <= 240; i++) { const x = b.L * i / 240; pts.push([X(x), Y(p.fn(x))]); }
+      let d = 'M ' + pts[0][0].toFixed(1) + ' ' + y0.toFixed(1);
+      pts.forEach(pt => { d += ' L ' + pt[0].toFixed(1) + ' ' + pt[1].toFixed(1); });
+      d += ' L ' + pts[pts.length - 1][0].toFixed(1) + ' ' + y0.toFixed(1) + ' Z';
+      out += '<path d="' + d + '" fill="' + p.color + '" opacity="0.16"/>';
+      let line = '';
+      pts.forEach((pt, i) => { line += (i ? ' L ' : ' M ') + pt[0].toFixed(1) + ' ' + pt[1].toFixed(1); });
+      out += '<path d="' + line + '" fill="none" stroke="' + p.color + '" stroke-width="2.2"/>';
+      for (let i = 3; i < pts.length; i += 7) {
+        out += '<line x1="' + pts[i][0].toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + pts[i][0].toFixed(1) + '" y2="' + pts[i][1].toFixed(1) + '" stroke="' + p.color + '" stroke-width="0.8" opacity="0.5"/>';
+      }
+      const marked = [];
+      b.keys.forEach(x => {
+        const v = p.fn(x);
+        if (Math.abs(v) < mx * 0.02) return;
+        const xx = X(x), yy = Y(v);
+        const k = Math.round(xx);
+        if (marked.some(z => Math.abs(z - k) < 16 && Math.abs(Y(p.fn(b.keys.find(t => Math.round(X(t)) === z))) - yy) < 12)) return;
+        marked.push(k);
+        out += '<line x1="' + xx.toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + xx.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + p.color + '" stroke-width="1" stroke-dasharray="3 2"/>';
+        out += '<text x="' + (xx + (x > b.L * 0.85 ? -6 : 6)).toFixed(1) + '" y="' + (yy + (yy < y0 ? -5 : 13)).toFixed(1) + '" text-anchor="' + (x > b.L * 0.85 ? 'end' : 'start') + '" font-size="10.5" font-weight="700" fill="' + p.color + '">' + esc(fmt(v, 3)) + '</text>';
+      });
+      out += '<text x="' + (pad.l - 12) + '" y="' + (y0 + 4) + '" text-anchor="end" font-size="10" fill="var(--plot-axis)">0</text>';
+    });
+    out += '</svg>';
+    return out;
+  }
+
+  root.BeamGeneral = { EXAMPLE, SCHEMES, analyze, solution, svg, fmt, parsePairs };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -4374,6 +4762,8 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
   /* Правила распознавания: все 8 предметов, 33 базовых движка */
   const RULES = [
     /* --- СОПРОМАТ (высокий приоритет: характерные термины) --- */
+    { subject: 'sopromat', id: 'beam-general', score: t => (has(t, /sopromatu|общая\s+балка|нескол[а-яё]*\s+нагрузок|внешн[а-яё]*\s+момент|2qa\^?2|момент\s*2/i) ? 12 : 0),
+      fill: (t, v) => Object.assign({}, root.BeamGeneral.EXAMPLE) },
     { subject: 'sopromat', id: 'epyury', score: t => (has(t, /эпюр|поперечн[а-яёa-z0-9]*\s+сил|изгибающ[а-яёa-z0-9]*\s+момент|внутренн[а-яёa-z0-9]*\s+усил|расчётн[а-яёa-z0-9]*\s+схем/i) ? 9 : 0),
       fill: (t, v) => {
         const L = byUnit(v, /(^|[^а-я])м([^а-я]|$)/, nums(v)[0] !== undefined ? nums(v)[0] : 4);
@@ -5218,6 +5608,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     'Сила 30 Н, масса 5 кг. Найди ускорение по второму закону Ньютона',
     'Напряжение 220 В, сопротивление 44 Ом — найди силу тока и мощность',
     'Построй эпюры для балки длиной 4 м с силой 10000 Н в центре',
+    'Пример sopromatu.net: двухопорная балка 3a, моменты +2qa², сила qa вверх в a, q вниз на [a;2a], сила 2qa вниз в 2a',
     'Найти производную функции x^3 - 3*x^2 + 2 в точке x = 2',
     'Сколько будет 15% от 320?'
   ];
