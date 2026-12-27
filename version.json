@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.9",
-  "size": 1102008,
-  "sha256": "433ff32612acec7acc6a3a7accefb2123def81c08a00b27674a2f8d30cc1f02e",
+  "version": "2026.12.27.10",
+  "size": 1107076,
+  "sha256": "92372d3810d7ca49cad05f60415718c0ed07d4d23fef740aa6f459c19ea232f2",
   "bundle": "TochnayaNauka.html",
-  "notes": "Пример sopromatu.net в сопромате: общая балка с несколькими нагрузками, реакции и эпюры Q, M + ИИ решатель",
+  "notes": "ИИ решатель принимает фотографии задач (камера/галерея, модель со зрением) + пример sopromatu.net",
   "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
