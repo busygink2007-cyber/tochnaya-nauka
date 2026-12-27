@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.11",
-  "size": 1113675,
-  "sha256": "894e86070133d08283b33aa0fa5da1e2cb961d9b5b63bf2a5b9dc57eb86b08f5",
+  "version": "2026.12.27.12",
+  "size": 1119411,
+  "sha256": "96625bba3155ea19f0aa2f77708a3417bc08c63395b9827ecd7756ccb5ee4ef5",
   "bundle": "TochnayaNauka.html",
-  "notes": "Контрольная задача для проверки ИИ по сопромату: эталонные реакции, эпюры Q и M, автопроверка в приложении",
+  "notes": "Обучен офлайн-разбор сопромата: 11/11 формулировок балок, проверка ИИ 7/7",
   "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
