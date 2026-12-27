@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.27.7",
-  "size": 1040156,
-  "sha256": "4b675da00f35d6b8b5c976e59fdb6251c3e3b3506d35b4a129c4635119b5ef75",
+  "version": "2026.12.27.6",
+  "size": 1039886,
+  "sha256": "b8d490d48449572a15fc926cae09815b576c0fb760f34bd89aef0912bc6e390b",
   "bundle": "TochnayaNauka.html",
-  "notes": "Отдельное окно приложения на Windows (без вкладок браузера)",
+  "notes": "Постоянный канал обновлений GitHub; эпюры во всех вкладках",
   "updateBase": "https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/"
 }
