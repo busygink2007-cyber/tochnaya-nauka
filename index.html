@@ -349,6 +349,29 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
 .solver-formula-box { margin-bottom: 18px; padding: 12px 14px; border-radius: 8px; background: var(--surface-2); border-left: 3px solid var(--accent); }
 .solver-formula-box .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); margin-bottom: 5px; font-weight: 700; }
 
+/* ===== Балка-онлайн (по sopromatu.net) ===== */
+.beam-step { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; background: var(--surface); }
+.beam-step-head { font-size: 13.5px; color: var(--text); margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.beam-step-head b { color: var(--accent); }
+.beam-schemes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.beam-scheme { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text-2); cursor: pointer; font: inherit; font-size: 11.5px; line-height: 1.25; text-align: center; transition: .12s; }
+.beam-scheme:hover { border-color: var(--accent); color: var(--accent); }
+.beam-scheme.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 650; box-shadow: 0 0 0 2px var(--accent-ring); }
+.beam-subhead { font-size: 11.5px; color: var(--text-3); margin: 12px 0 8px; line-height: 1.5; }
+.beam-loads { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.beam-load-title { font-size: 12px; font-weight: 700; color: var(--text-2); margin-bottom: 8px; }
+.beam-load-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; font-size: 12px; color: var(--text-2); }
+.beam-load-row:last-child { margin-bottom: 0; }
+.beam-load-row .field { width: 84px; margin: 0; }
+.beam-load-row .field label { display: none; }
+.beam-load-row .input { padding: 6px 8px; font-size: 12.5px; }
+.beam-idx { display: inline-block; min-width: 26px; font-weight: 700; color: var(--accent); }
+.beam-opts { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.beam-opts .field { max-width: 440px; }
+.beam-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.beam-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+
 </style>
   <script>
 /* ==========================================================================
@@ -359,7 +382,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
    ========================================================================== */
 (function (root) {
   'use strict';
-  const APP_VERSION = '2026.12.27.13';
+  const APP_VERSION = '2026.12.27.14';
   const DEFAULT_BASE = 'https://raw.githubusercontent.com/busygink2007-cyber/tochnaya-nauka/main/';
   const K_URL = 'es-update-url';
   const K_CACHE_VER = 'es-update-cache-ver';
@@ -2576,8 +2599,16 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
         { key: 'xB', label: 'Правая опора xB', placeholder: '3' },
         { key: 'q', label: 'Распределённые q: участок=значение', placeholder: '1-2=1', wide: true },
         { key: 'F', label: 'Сосредоточенные силы F: x=значение', placeholder: '1=-1; 2=2', wide: true },
-        { key: 'M', label: 'Внешние моменты M: x=значение (или значение)', placeholder: '0=2; 3=2', wide: true }],
-        defaults: { scheme: 'simple', L: '3', xA: '0', xB: '3', q: '1-2=1', F: '1=-1; 2=2', M: '0=2; 3=2' } },
+        { key: 'M', label: 'Внешние моменты M: x=значение (или значение)', placeholder: '0=2; 3=2', wide: true },
+        { key: 'units', label: 'Единицы измерения', type: 'select', options: [['SI','Явные (длина, сила)'],['PL','Параметрические (P, ℓ)']] },
+        { key: 'nq', label: 'Количество q_i' }, { key: 'nF', label: 'Количество F_i' }, { key: 'nM', label: 'Количество M_i' },
+        { key: 'cLeft', label: 'Левая консоль' }, { key: 'cRight', label: 'Правая консоль' },
+        { key: 'EJ', label: 'Жёсткость EJ (необязательно)' },
+        { key: 'showDefl', label: 'Эпюры перемещений', type: 'select', options: [['1','Строить'],['0','Не строить']] },
+        { key: 'momentSide', label: 'Эпюра M', type: 'select', options: [['tension','Вниз, растянутое волокно'],['compression','Вверх, сжатое волокно']] }],
+        defaults: { scheme: 'simple', L: '3', xA: '0', xB: '3', q: '1-2=1', F: '1=-1; 2=2', M: '0=2; 3=2',
+          units: 'PL', nq: '1', nF: '2', nM: '2', cLeft: '', cRight: '', EJ: '', showDefl: '1', momentSide: 'tension',
+          q1a: '1', q1b: '2', q1v: '1', F1x: '1', F1v: '-1', F2x: '2', F2v: '2', M1x: '0', M1v: '2', M2x: '3', M2v: '2' } },
       { id: 'tension', name: 'Растяжение и сжатие стержня', icon: 'σ=N/A', fields: [
         { key: 'N', label: 'Сила N, Н' }, { key: 'L', label: 'Длина L, м' },
         { key: 'E', label: 'Модуль Юнга E, Па' }, { key: 'A', label: 'Площадь A, м²' }],
@@ -3498,7 +3529,8 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
      · 6 схем опирания (2 опоры, консоли слева/справа/две, заделка слева/справа)
      · несколько распределённых нагрузок q, сосредоточенных сил F и моментов M
      · знаки по сайту: q, F вниз «+», вверх «−»; момент по часовой стрелке «+»
-     · реакции опор, пошаговое решение, эпюры Q и M (M вниз на растянутом волокне)
+     · реакции опор, Q, M, углы поворота θ и прогибы v методом начальных параметров
+     · пошаговое решение, эпюры Q, M, θ, v (M вниз на растянутом волокне по умолчанию)
    ========================================================================== */
 (function (root) {
   'use strict';
@@ -3675,92 +3707,214 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     allKeys.forEach(v => { if (!compact.length || Math.abs(v - compact[compact.length - 1]) > 1e-9) compact.push(v); });
     const maxQ = Math.max(...compact.map(x => Math.abs(Q(x))), 0);
     const maxM = Math.max(...compact.map(x => Math.abs(M(x))), 0);
+
+    /* ----- Метод начальных параметров: EI·y'' = M(x) -----
+       ⟨x−a⟩ⁿ = (x−a)ⁿ при x>a, иначе 0.
+       I(x) = ∫M dt, J(x) = ∫∫M dt (без множителя 1/EI). */
+    const EI = Math.max(1e-9, num(inp.EI, 1));
+    const br = (x, a, n) => x > a + 1e-12 ? Math.pow(x - a, n) : 0;
+    const raX = (!isFixed || scheme === 'fixed-left') ? 0 : L;
+    const fixX = (isFixed && scheme === 'fixed-right') ? L : 0;
+    function I(x) {
+      let s = 0;
+      s += RA * br(x, raX, 2) / 2;
+      if (!isFixed) s += RB * br(x, xB, 2) / 2;
+      upForces.forEach(f => { s += f.p * br(x, f.x, 2) / 2; });
+      downQ.forEach(q => { s -= q.v / 6 * (br(x, q.a, 3) - br(x, q.b, 3)); });
+      ccwMoments.forEach(m => { s -= m.m * br(x, m.x, 1); });
+      s -= Mfix * br(x, fixX, 1);
+      return s;
+    }
+    function J(x) {
+      let s = 0;
+      s += RA * br(x, raX, 3) / 6;
+      if (!isFixed) s += RB * br(x, xB, 3) / 6;
+      upForces.forEach(f => { s += f.p * br(x, f.x, 3) / 6; });
+      downQ.forEach(q => { s -= q.v / 24 * (br(x, q.a, 4) - br(x, q.b, 4)); });
+      ccwMoments.forEach(m => { s -= m.m * br(x, m.x, 2) / 2; });
+      s -= Mfix * br(x, fixX, 2) / 2;
+      return s;
+    }
+    let C = 0, D = 0; // C = EI·θ(0), D = EI·y(0)
+    if (isFixed && scheme === 'fixed-left') { C = 0; D = 0; }
+    else if (isFixed) { C = -I(L); D = -J(L) - C * L; }
+    else {
+      C = -(J(xB) - J(xA)) / (xB - xA);
+      D = -J(xA) - C * xA;
+    }
+    /* θ(x) — угол поворота, y(x) — прогиб вверх «+»; v(x) = −y(x) — прогиб вниз «+» */
+    const theta = x => (C + I(x)) / EI;
+    const y = x => (C * x + D + J(x)) / EI;
+    const v = x => -y(x);
+    const grid = [];
+    for (let i = 0; i <= 400; i++) grid.push(L * i / 400);
+    compact.forEach(x => grid.push(x));
+    let maxTheta = 0, maxV = 0, xMaxTheta = 0, xMaxV = 0;
+    grid.forEach(x => {
+      const t = Math.abs(theta(x)), w = Math.abs(v(x));
+      if (t > maxTheta) { maxTheta = t; xMaxTheta = x; }
+      if (w > maxV) { maxV = w; xMaxV = x; }
+    });
     const label = SCHEMES[scheme];
+    const units = inp.units === 'PL' ? 'PL' : 'SI';
     return {
       inp, L, scheme, label, xA, xB, isFixed,
       quads: downQ, forces: upForces.map(f => ({ x: f.x, v: -f.p })),
-      moments, RA, RB, Mfix, Q, M, keys: compact, maxQ, maxM,
+      moments, RA, RB, Mfix, Q, M, theta, y, v, EI, C, D,
+      keys: compact, maxQ, maxM, maxTheta, maxV, xMaxTheta, xMaxV,
+      units, momentSide: inp.momentSide === 'compression' ? 'compression' : 'tension',
+      showDeflection: inp.showDefl === true || inp.showDefl === '1' || inp.showDefl === 'true',
       totalF, moment0: momentAbout(0)
     };
+  }
+
+  /* Сборка полей в формат analyze() из пошаговой формы «Балка-онлайн» */
+  function buildInputs(form) {
+    const f = form || {};
+    const qRows = [], fRows = [], mRows = [];
+    const nq = Math.max(0, Math.min(20, parseInt(f.nq, 10) || 0));
+    const nF = Math.max(0, Math.min(20, parseInt(f.nF, 10) || 0));
+    const nM = Math.max(0, Math.min(20, parseInt(f.nM, 10) || 0));
+    for (let i = 1; i <= nq; i++) {
+      const a = String(f['q' + i + 'a'] || '').trim(), b = String(f['q' + i + 'b'] || '').trim(), v = String(f['q' + i + 'v'] || '').trim();
+      if (v !== '') qRows.push((a || '0') + '-' + (b || '0') + '=' + v);
+    }
+    for (let i = 1; i <= nF; i++) {
+      const x = String(f['F' + i + 'x'] || '').trim(), v = String(f['F' + i + 'v'] || '').trim();
+      if (v !== '') fRows.push((x || '0') + '=' + v);
+    }
+    for (let i = 1; i <= nM; i++) {
+      const x = String(f['M' + i + 'x'] || '').trim(), v = String(f['M' + i + 'v'] || '').trim();
+      if (v !== '') mRows.push((x || '0') + '=' + v);
+    }
+    const L = num(f.L, 3);
+    const out = Object.assign({}, f, {
+      q: qRows.join('; '), F: fRows.join('; '), M: mRows.join('; '),
+      showDefl: f.showDefl === true || f.showDefl === '1' || f.showDefl === 'true',
+      momentSide: (f.momentSide === 'compression' || f.momentSide === '0' || f.momentSide === false || f.momentSide === 'false') ? 'compression' : 'tension',
+      units: f.units === 'PL' ? 'PL' : 'SI'
+    });
+    const sc = SCHEMES[f.scheme] ? f.scheme : 'simple';
+    if ((sc === 'simple-left' || sc === 'double-overhang') && String(f.cLeft || '').trim() !== '') out.xA = fmt(num(f.cLeft, 0), 6);
+    if ((sc === 'simple-right' || sc === 'double-overhang') && String(f.cRight || '').trim() !== '') out.xB = fmt(L - num(f.cRight, 0), 6);
+    return out;
   }
 
   function solution(inp) {
     const b = analyze(inp);
     const f = x => fmt(x, 4);
+    const PL = b.units === 'PL';
+    const uF = PL ? 'P' : '', uL = PL ? 'ℓ' : '', uFL = PL ? 'Pℓ' : '';
+    const uT = PL ? 'Pℓ²/EJ' : '1/EJ', uV = PL ? 'Pℓ³/EJ' : '1/EJ';
+    const sf = s => (s ? ' ' + s : '');
     const steps = [];
     steps.push({
-      title: '1. Расчётная схема и знаки',
-      formula: b.label + ' ; L = ' + f(b.L),
-      note: 'Нагрузки по sopromatu.net: q и F вниз «+», вверх «−»; момент по часовой стрелке «+», против «−». ' +
-        (b.quads.length ? 'Распределённые: ' + b.quads.map(q => 'q = ' + f(q.v) + ' на [' + f(q.a) + '; ' + f(q.b) + ']').join(' ; ') + '. ' : '') +
-        (b.forces.length ? 'Сосредоточенные: ' + b.forces.map(p => 'F = ' + f(p.v) + ' при x = ' + f(p.x)).join(' ; ') + '. ' : '') +
-        (b.moments.length ? 'Моменты: ' + b.moments.map(m => 'M = ' + f(m.v) + ' при x = ' + f(m.x)).join(' ; ') + '.' : '')
+      title: 'Шаг 1/3 · Тип балки, количество нагрузок и единицы измерения',
+      formula: b.label + ' ; L = ' + f(b.L) + sf(uL) +
+        (b.isFixed ? '' : ' ; опоры A: x = ' + f(b.xA) + ', B: x = ' + f(b.xB)),
+      note: 'Количество нагрузок: q — ' + b.quads.length + ', F — ' + b.forces.length +
+        ', M — ' + b.moments.length + '. ' +
+        (PL ? 'Единицы: параметрические (P, ℓ) — размерность вводных данных влияет только на размерность результата.' : 'Единицы соответствуют введённым (длина и сила).') +
+        ' Координаты отсчитываются от левого края балки. ' +
+        (b.momentSide === 'tension' ? 'Эпюра M откладывается вниз (на растянутом волокне, строительные специальности).' : 'Эпюра M откладывается вверх (на сжатом волокне).'),
+      result: 'Нагрузки: ' +
+        (b.quads.length ? 'q = ' + b.quads.map(q => f(q.v) + ' на [' + f(q.a) + '; ' + f(q.b) + ']').join(' ; ') + '; ' : '') +
+        (b.forces.length ? 'F = ' + b.forces.map(p => f(p.v) + ' при x = ' + f(p.x)).join(' ; ') + '; ' : '') +
+        (b.moments.length ? 'M = ' + b.moments.map(m => f(m.v) + ' при x = ' + f(m.x)).join(' ; ') : '')
     });
-    if (b.isFixed) {
-      steps.push({
-        title: '2. Реакция заделки',
-        formula: 'R = ' + f(b.RA) + ' ; Mзаделки = ' + f(b.Mfix),
-        note: 'Из условий равновесия ΣFᵧ = 0 и ΣM = 0 относительно заделки.',
-        result: 'R = ' + f(b.RA) + ' ; Mзаделки = ' + f(b.Mfix)
-      });
-    } else {
-      steps.push({
-        title: '2. Реакции опор',
-        formula: 'ΣM(A) = 0 ⇒ R_B = ' + f(b.RB) + ' ; ΣFᵧ = 0 ⇒ R_A = ' + f(b.RA),
-        note: 'Плечо между опорами: x_B − x_A = ' + f(b.xB - b.xA) + '.',
-        result: 'R_A = ' + f(b.RA) + ' ; R_B = ' + f(b.RB) + ' (проверка: R_A + R_B = ' + f(b.RA + b.RB) + ')'
-      });
-    }
+    steps.push({
+      title: '2. Реакции опор (уравнения равновесия)',
+      formula: b.isFixed
+        ? 'ΣFᵧ = 0 ⇒ R = ' + f(b.RA) + ' ; ΣM(заделка) = 0 ⇒ Mзаделки = ' + f(b.Mfix)
+        : 'ΣM(A) = 0 ⇒ R_B = ' + f(b.RB) + ' ; ΣFᵧ = 0 ⇒ R_A = ' + f(b.RA),
+      note: 'Знаки по sopromatu.net: q и F вниз «+», вверх «−»; внешний момент по часовой стрелке «+», против «−». ' +
+        (b.isFixed ? 'Заделка: x = ' + (b.scheme === 'fixed-left' ? '0' : f(b.L)) + '.' : 'Плечо между опорами: x_B − x_A = ' + f(b.xB - b.xA) + '.'),
+      result: b.isFixed
+        ? 'R = ' + f(b.RA) + sf(uF) + ' ; Mзаделки = ' + f(b.Mfix) + sf(uFL)
+        : 'R_A = ' + f(b.RA) + sf(uF) + ' ; R_B = ' + f(b.RB) + sf(uF) +
+          ' (проверка: R_A + R_B = ' + f(b.RA + b.RB) + ')'
+    });
     steps.push({
       title: '3. Эпюра поперечной силы Q(x)',
-      formula: 'Q(x) = Σ Fᵧ слева от сечения',
-      note: 'На участках с равномерной нагрузкой Q меняется линейно (dQ/dx = −q), у сосредоточенных сил — скачок на величину силы.',
-      result: 'Qmax = ' + f(b.maxQ) + ' (по модулю)'
+      formula: 'Q(x) = Σ Fᵧ слева от сечения ; dQ/dx = −q(x)',
+      note: 'На участках с равномерно распределённой нагрузкой Q меняется линейно; под каждой сосредоточенной силой (и реакцией опоры) обязателен скачок на величину этой силы.',
+      result: 'Qmax = ' + f(b.maxQ) + sf(uF) + ' (по модулю)'
     });
     steps.push({
       title: '4. Эпюра изгибающего момента M(x)',
-      formula: 'M(x) = Σ M слева от сечения ; dM/dx = Q',
-      note: 'У сосредоточенных сил и распределённой нагрузки эпюра M непрерывна; у внешнего момента — скачок. Экстремум M там, где Q = 0 или меняет знак.',
-      result: 'Mmax = ' + f(b.maxM) + ' (по модулю)'
+      formula: 'M(x) = Σ M слева от сечения ; dM/dx = Q(x)',
+      note: 'На участке под q эпюра M — квадратная парабола (выпуклость навстречу нагрузке), на остальных — прямые. Под внешним моментом обязателен скачок на его величину; экстремум M там, где Q = 0.',
+      result: 'Mmax = ' + f(b.maxM) + sf(uFL) + ' (по модулю)'
+    });
+    const bc = b.isFixed
+      ? (b.scheme === 'fixed-left' ? 'y(0) = 0, θ(0) = 0' : 'y(L) = 0, θ(L) = 0')
+      : 'y(x_A) = 0, y(x_B) = 0';
+    steps.push({
+      title: '5. Метод начальных параметров: углы поворота θ(x) и прогибы v(x)',
+      formula: 'EJ·y″(x) = M(x) ⇒ θ(x) = (C + ∫M dx)/EJ ; y(x) = (C·x + D + ∫∫M dx)/EJ',
+      note: 'Граничные условия: ' + bc + '. Начальные параметры: C = EJ·θ(0) = ' + f(b.C) +
+        ', D = EJ·y(0) = ' + f(b.D) + '. ' +
+        (b.EI !== 1 ? 'Жёсткость EJ = ' + f(b.EI) + '.' : 'При пустом EJ результаты даны в долях 1/EJ.') +
+        ' Прогиб вниз v = −y отложен вниз, как и эпюра M на растянутом волокне.',
+      result: '|θ|max = ' + f(b.maxTheta) + sf(uT) + ' при x = ' + f(b.xMaxTheta) +
+        ' ; |v|max = ' + f(b.maxV) + sf(uV) + ' при x = ' + f(b.xMaxV)
     });
     const ords = b.keys.filter(x => x === 0 || x === b.L || b.forces.some(p => Math.abs(p.x - x) < 1e-6) ||
       b.moments.some(m => Math.abs(m.x - x) < 1e-6) || Math.abs(b.Q(Math.min(b.L, x + 1e-6))) < 1e-5 ||
       !b.isFixed && (Math.abs(x - b.xA) < 1e-6 || Math.abs(x - b.xB) < 1e-6))
-      .map(x => 'x = ' + f(x) + ': Q = ' + f(b.Q(x)) + ' ; M = ' + f(b.M(x))).join(' ; ');
+      .map(x => 'x = ' + f(x) + ': Q = ' + f(b.Q(x)) + ', M = ' + f(b.M(x)) +
+        ', θ = ' + f(b.theta(x)) + ', v = ' + f(b.v(x))).join(' ; ');
     steps.push({
-      title: '5. Ординаты в характерных точках',
+      title: '6. Ординаты в характерных точках и итоги расчёта',
       formula: ords,
-      note: 'Значения подписаны на эпюрах ниже; положительный M отложен вниз (на растянутом волокне), как в sopromatu.net.',
-      result: 'max|Q| = ' + f(b.maxQ) + ' ; max|M| = ' + f(b.maxM)
+      note: 'Контрольные точки: концы балки, опоры, точки приложения каждой нагрузки и нули Q (экстремумы M). ' +
+        'Все эпюры построены ниже в одном масштабе по длине балки.',
+      result: 'Qmax = ' + f(b.maxQ) + sf(uF) + ' ; Mmax = ' + f(b.maxM) + sf(uFL) +
+        ' ; |θ|max = ' + f(b.maxTheta) + sf(uT) + ' ; |v|max = ' + f(b.maxV) + sf(uV)
     });
-    const givens = ['L = ' + f(b.L) + ' м'];
+    const givens = ['Схема: ' + b.label, 'L = ' + f(b.L) + sf(uL) +
+      (b.isFixed ? '' : ' ; x_A = ' + f(b.xA) + ', x_B = ' + f(b.xB))];
     b.quads.forEach((q, i) => givens.push('q' + (i + 1) + ' = ' + f(q.v) + ' на [' + f(q.a) + '; ' + f(q.b) + ']'));
     b.forces.forEach((p, i) => givens.push('F' + (i + 1) + ' = ' + f(p.v) + ' при x = ' + f(p.x)));
     b.moments.forEach((m, i) => givens.push('M' + (i + 1) + ' = ' + f(m.v) + ' при x = ' + f(m.x)));
+    givens.push('Единицы: ' + (PL ? 'P, ℓ (параметрические)' : 'по введённым данным') + ' ; EJ = ' + f(b.EI));
     return {
-      subject: 'sopromat', topic: 'Эпюры Q и M (общая балка)',
-      title: 'Расчёт балки и построение эпюр Q, M',
-      statement: (inp.statement || b.label + ' ; L = ' + f(b.L) + ' ; пример по методике sopromatu.net/beam'),
+      subject: 'sopromat', topic: 'Балка-онлайн · эпюры Q, M, θ, v',
+      title: 'Расчёт балки и построение эпюр Q, M, θ, v (sopromatu.net)',
+      statement: (inp.statement || b.label + ' ; L = ' + f(b.L) + sf(uL) + ' ; по методике sopromatu.net/beam'),
       givens, steps,
-      answer: 'max|Q| = ' + f(b.maxQ) + ' ; max|M| = ' + f(b.maxM),
-      check: 'Статическая проверка: сумма вертикальных сил и моментов равна нулю.',
-      hints: ['Знаки: q, F вниз «+», вверх «−»; момент по часовой стрелке «+».',
-        'Положительный изгибающий момент отложен вниз (на растянутом волокне).',
+      answer: 'Qmax = ' + f(b.maxQ) + sf(uF) + ' ; Mmax = ' + f(b.maxM) + sf(uFL) +
+        ' ; |θ|max = ' + f(b.maxTheta) + sf(uT) + ' ; |v|max = ' + f(b.maxV) + sf(uV),
+      check: 'Статическая проверка: ΣFᵧ = 0 и ΣM = 0 ; граничные условия по прогибам выполнены точно.',
+      hints: ['Знаки: q, F вниз «+», вверх «−»; момент по часовой стрелке «+», против «−».',
+        'Координаты всех нагрузок отсчитываются от левого края балки.',
+        'Метод начальных параметров: EJ·y″ = M(x); прогиб вниз v = −y.',
         'Источник методики и примера: https://sopromatu.net/beam/help/'],
-      graph: svg(b), inputs: inp, tags: ['эпюры', 'балка', 'сопромат']
+      graph: svg(b), inputs: inp, tags: ['эпюры', 'балка', 'сопромат', 'прогибы']
     };
   }
 
   function svg(b) {
-    const W = 720, PH = 128, HEAD = 30;
+    const W = 720, PH = 126, HEAD = 30;
     const pad = { l: 64, r: 28 };
-    const totalH = HEAD + PH * 3;
+    const panels = [
+      { title: 'Эпюра поперечной силы Q', fn: b.Q, color: 'var(--amber)', down: false, unit: b.units === 'PL' ? 'P' : '' },
+      { title: 'Эпюра изгибающего момента M (' + (b.momentSide === 'tension' ? 'вниз, растянутое волокно' : 'вверх, сжатое волокно') + ')',
+        fn: b.M, color: 'var(--accent)', down: b.momentSide === 'tension', unit: b.units === 'PL' ? 'Pℓ' : '' }
+    ];
+    if (b.showDeflection) {
+      panels.push({ title: 'Эпюра углов поворота θ (метод начальных параметров)',
+        fn: b.theta, color: 'var(--teal, #0d9488)', down: false, unit: b.units === 'PL' ? 'Pℓ²/EJ' : '1/EJ' });
+      panels.push({ title: 'Эпюра прогибов v (вниз «+»)',
+        fn: b.v, color: 'var(--rose)', down: true, unit: b.units === 'PL' ? 'Pℓ³/EJ' : '1/EJ' });
+    }
+    const totalH = HEAD + PH * (1 + panels.length);
     const X = x => pad.l + x / b.L * (W - pad.l - pad.r);
     const yb = HEAD + PH * 0.62;
-    let out = '<svg viewBox="0 0 ' + W + ' ' + totalH + '" class="plot-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Расчётная схема и эпюры Q, M">';
+    let out = '<svg viewBox="0 0 ' + W + ' ' + totalH + '" class="plot-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Расчётная схема и эпюры балки">';
     out += '<rect width="' + W + '" height="' + totalH + '" fill="var(--plot-bg)"/>';
     out += '<text x="' + pad.l + '" y="20" font-size="12.5" font-weight="700" fill="var(--text-2)">' +
-      esc(b.label + ' · L = ' + fmt(b.L, 3) + ' · по sopromatu.net') + '</text>';
+      esc(b.label + ' · L = ' + fmt(b.L, 3) + (b.units === 'PL' ? ' ℓ' : '') + ' · по sopromatu.net') + '</text>';
 
     /* Схема */
     const isFixedL = b.scheme === 'fixed-left', isFixedR = b.scheme === 'fixed-right';
@@ -3811,13 +3965,9 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       out += '<text x="' + xx + '" y="' + (yc + (cw ? -14 : 22)) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--amber)">M = ' + esc(fmt(m.v, 3)) + '</text>';
     });
     out += '<line x1="' + X(0) + '" y1="' + (HEAD + PH - 14) + '" x2="' + X(b.L) + '" y2="' + (HEAD + PH - 14) + '" stroke="var(--plot-axis)" stroke-width="1"/>';
-    out += '<text x="' + ((X(0) + X(b.L)) / 2) + '" y="' + (HEAD + PH - 3) + '" text-anchor="middle" font-size="10.5" fill="var(--plot-axis)">L = ' + esc(fmt(b.L, 3)) + '</text>';
+    out += '<text x="' + ((X(0) + X(b.L)) / 2) + '" y="' + (HEAD + PH - 3) + '" text-anchor="middle" font-size="10.5" fill="var(--plot-axis)">L = ' + esc(fmt(b.L, 3)) + (b.units === 'PL' ? ' ℓ' : '') + '</text>';
 
-    /* Эпюры Q и M */
-    const panels = [
-      { title: 'Эпюра поперечной силы Q', fn: b.Q, color: 'var(--amber)', down: false },
-      { title: 'Эпюра изгибающего момента M (положительный вниз)', fn: b.M, color: 'var(--accent)', down: true }
-    ];
+    /* Эпюры */
     panels.forEach((p, idx) => {
       const top = HEAD + PH * (idx + 1);
       const y0 = top + PH * 0.48;
@@ -3848,10 +3998,10 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
         if (Math.abs(v) < mx * 0.02) return;
         const xx = X(x), yy = Y(v);
         const k = Math.round(xx);
-        if (marked.some(z => Math.abs(z - k) < 16 && Math.abs(Y(p.fn(b.keys.find(t => Math.round(X(t)) === z))) - yy) < 12)) return;
+        if (marked.some(z => Math.abs(z - k) < 16)) return;
         marked.push(k);
         out += '<line x1="' + xx.toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + xx.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="' + p.color + '" stroke-width="1" stroke-dasharray="3 2"/>';
-        out += '<text x="' + (xx + (x > b.L * 0.85 ? -6 : 6)).toFixed(1) + '" y="' + (yy + (yy < y0 ? -5 : 13)).toFixed(1) + '" text-anchor="' + (x > b.L * 0.85 ? 'end' : 'start') + '" font-size="10.5" font-weight="700" fill="' + p.color + '">' + esc(fmt(v, 3)) + '</text>';
+        out += '<text x="' + (xx + (x > b.L * 0.85 ? -6 : 6)).toFixed(1) + '" y="' + (yy + (yy < y0 ? -5 : 13)).toFixed(1) + '" text-anchor="' + (x > b.L * 0.85 ? 'end' : 'start') + '" font-size="10.5" font-weight="700" fill="' + p.color + '">' + esc(fmt(v, 3)) + (p.unit ? ' ' + esc(p.unit) : '') + '</text>';
       });
       out += '<text x="' + (pad.l - 12) + '" y="' + (y0 + 4) + '" text-anchor="end" font-size="10" fill="var(--plot-axis)">0</text>';
     });
@@ -3859,7 +4009,7 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     return out;
   }
 
-  root.BeamGeneral = { EXAMPLE, SCHEMES, analyze, solution, svg, fmt, parsePairs };
+  root.BeamGeneral = { EXAMPLE, SCHEMES, analyze, solution, svg, fmt, parsePairs, buildInputs };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -5596,13 +5746,15 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
         esc(fd.formula) + '</div>' + (fd.note ? '<div class="rf-note">' + esc(fd.note) + '</div>' : '') +
         '<div class="rf-task"><strong>Пример условия:</strong> ' + esc(fd.sampleQ) + '</div>' +
         (!fd.fields.length ? '<div class="rf-note">Задача с фиксированными данными — подробный разбор приведён ниже.</div>' : '') + '</div>' : '') +
+      (state.solverMode === 'base' && state.solverId === 'beam-general' && window.BeamGeneral
+        ? beamFormHtml() :
       '<form id="solver-form" autocomplete="off"><div class="form-grid">' +
       cfg.fields.map(f => fieldHtml(f, state.inputs[f.key])).join('') +
       '</div><div class="form-actions">' +
       '<button type="submit" class="btn btn-primary">' + ICONS.plus + 'Решить пошагово</button>' +
       '<button type="button" class="btn" data-action="reset">Сбросить</button>' +
       '<span class="form-note">' + (fd ? 'Можно менять числа в условии; поддерживаются + − * / ^, скобки, sqrt, sin, cos, tg, ln, lg, pi' : 'Поддерживаются: + − * / ^, скобки, sqrt, sin, cos, tg, ln, lg, exp, abs, pi') + '</span>' +
-      '</div></form>';
+      '</div></form>');
     if (state.error) h += '<div class="alert">' + esc(state.error) + '</div>';
     h += '</div></section>';
 
@@ -5630,6 +5782,100 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
     return '<div class="field' + (f.wide ? ' wide' : '') + '"><label>' + esc(f.label) + '</label>' + control +
       (f.hint ? '<span class="hint">' + esc(f.hint) + '</span>' : '') + '</div>';
   }
+  /* Пошаговая форма «Балка-онлайн» в точности по структуре sopromatu.net/beam */
+  function beamIcon(key) {
+    const beam = '<line x1="6" y1="24" x2="94" y2="24" stroke="currentColor" stroke-width="2.4"/>';
+    const pin = x => '<polygon points="' + x + ',24 ' + (x - 7) + ',36 ' + (x + 7) + ',36" fill="currentColor" opacity="0.8"/>' +
+      '<line x1="' + (x - 9) + '" y1="37" x2="' + (x + 9) + '" y2="37" stroke="currentColor" stroke-width="1.2"/>';
+    const wall = (x, dir) => '<line x1="' + x + '" y1="8" x2="' + x + '" y2="40" stroke="currentColor" stroke-width="2.4"/>' +
+      Array.from({ length: 5 }, (_, i) => '<line x1="' + x + '" y1="' + (10 + i * 7) + '" x2="' + (x + dir * 7) + '" y2="' + (6 + i * 7) + '" stroke="currentColor" stroke-width="1"/>').join('');
+    const body = {
+      simple: beam + pin(20) + pin(80),
+      'simple-left': '<line x1="6" y1="24" x2="94" y2="24" stroke="currentColor" stroke-width="2.4"/>' + pin(30) + pin(80),
+      'simple-right': '<line x1="6" y1="24" x2="94" y2="24" stroke="currentColor" stroke-width="2.4"/>' + pin(20) + pin(70),
+      'double-overhang': beam + pin(30) + pin(70),
+      'fixed-left': beam + wall(8, 1),
+      'fixed-right': beam + wall(92, -1)
+    };
+    return '<svg viewBox="0 0 100 46" width="92" height="42" aria-hidden="true">' + body[key] + '</svg>';
+  }
+  function beamFormHtml() {
+    const inp = state.inputs || {};
+    const scheme = window.BeamGeneral.SCHEMES[inp.scheme] ? inp.scheme : 'simple';
+    const L = inp.L || '3';
+    const nq = Math.max(0, Math.min(10, parseInt(inp.nq, 10) || 0));
+    const nF = Math.max(0, Math.min(10, parseInt(inp.nF, 10) || 0));
+    const nM = Math.max(0, Math.min(10, parseInt(inp.nM, 10) || 0));
+    const hasLeft = scheme === 'simple-left' || scheme === 'double-overhang';
+    const hasRight = scheme === 'simple-right' || scheme === 'double-overhang';
+    const units = inp.units === 'PL' ? 'PL' : 'SI';
+    const fld = (key, label, placeholder, hint) =>
+      '<div class="field"><label>' + esc(label) + '</label><input class="input" type="text" data-field="' + key +
+      '" value="' + esc(inp[key] === undefined ? '' : inp[key]) + '" placeholder="' + esc(placeholder || '') + '">' +
+      (hint ? '<span class="hint">' + esc(hint) + '</span>' : '') + '</div>';
+    let h = '<form id="solver-form" autocomplete="off">';
+    /* Шаг 1/3 */
+    h += '<div class="beam-step"><div class="beam-step-head"><b>Шаг 1/3</b> · Укажите тип балки и количество нагрузок</div>';
+    h += '<input type="hidden" data-field="scheme" value="' + esc(scheme) + '">';
+    h += '<div class="beam-schemes">' + Object.keys(window.BeamGeneral.SCHEMES).map(k =>
+      '<button type="button" class="beam-scheme' + (k === scheme ? ' active' : '') + '" data-action="beam-scheme" data-val="' + k + '">' +
+      beamIcon(k) + '<span>' + esc(window.BeamGeneral.SCHEMES[k]) + '</span></button>').join('') + '</div>';
+    h += '<div class="form-grid" style="margin-top:12px">' +
+      '<div class="field"><label>Количество распределённых нагрузок qᵢ</label><input class="input" type="number" min="0" max="10" data-field="nq" data-beam-count="1" value="' + nq + '"></div>' +
+      '<div class="field"><label>Количество сосредоточенных сил Fᵢ</label><input class="input" type="number" min="0" max="10" data-field="nF" data-beam-count="1" value="' + nF + '"></div>' +
+      '<div class="field"><label>Количество внешних моментов Mᵢ</label><input class="input" type="number" min="0" max="10" data-field="nM" data-beam-count="1" value="' + nM + '"></div>' +
+      '<div class="field"><label>Единицы измерения (сила / длина)</label><select class="select" data-field="units" data-beam-count="1">' +
+      '<option value="SI"' + (units === 'SI' ? ' selected' : '') + '>Явные (кН / м, Н / м)</option>' +
+      '<option value="PL"' + (units === 'PL' ? ' selected' : '') + '>Параметрические (P / ℓ)</option></select></div>' +
+      '</div></div>';
+    /* Шаг 2/3 */
+    h += '<div class="beam-step"><div class="beam-step-head"><b>Шаг 2/3</b> · Размеры балки и нагрузки</div>';
+    h += '<div class="form-grid">' + fld('L', 'Полная длина балки L' + (units === 'PL' ? ' (в долях ℓ)' : ''), '3') +
+      (hasLeft ? fld('cLeft', 'Длина левой консоли (xA)', '0.6') : '') +
+      (hasRight ? fld('cRight', 'Длина правой консоли (L − xB)', '0.6') : '') +
+      (!hasLeft && !hasRight && !window.BeamGeneral.SCHEMES[inp.scheme] ? fld('xA', 'Левая опора xA', '0') + fld('xB', 'Правая опора xB', '3') : '') +
+      '</div>';
+    h += '<div class="beam-subhead">Координаты отсчитываются от левого края балки · q и F вниз «+», вверх «−» · момент по часовой «+», против «−»</div>';
+    if (nq) {
+      h += '<div class="beam-loads"><div class="beam-load-title">Распределённые нагрузки qᵢ</div>';
+      for (let i = 1; i <= nq; i++) {
+        h += '<div class="beam-load-row"><span class="beam-idx">q' + i + '</span>' +
+          '<span>от x =</span>' + fld('q' + i + 'a', '', '0') +
+          '<span>до x =</span>' + fld('q' + i + 'b', '', String(L)) +
+          '<span>q =</span>' + fld('q' + i + 'v', '', units === 'PL' ? '1' : '3') + '</div>';
+      }
+      h += '</div>';
+    }
+    if (nF) {
+      h += '<div class="beam-loads"><div class="beam-load-title">Сосредоточенные силы Fᵢ</div>';
+      for (let i = 1; i <= nF; i++) {
+        h += '<div class="beam-load-row"><span class="beam-idx">F' + i + '</span>' +
+          '<span>при x =</span>' + fld('F' + i + 'x', '', '1') +
+          '<span>F =</span>' + fld('F' + i + 'v', '', '-1') + '</div>';
+      }
+      h += '</div>';
+    }
+    if (nM) {
+      h += '<div class="beam-loads"><div class="beam-load-title">Внешние моменты Mᵢ</div>';
+      for (let i = 1; i <= nM; i++) {
+        h += '<div class="beam-load-row"><span class="beam-idx">M' + i + '</span>' +
+          '<span>при x =</span>' + fld('M' + i + 'x', '', '0') +
+          '<span>M =</span>' + fld('M' + i + 'v', '', '2') + '</div>';
+      }
+      h += '</div>';
+    }
+    h += '<div class="beam-opts">' +
+      '<label class="beam-check"><input type="checkbox" data-field="showDefl"' + (inp.showDefl !== '0' && inp.showDefl !== false ? ' checked' : '') + '> Строить эпюры перемещений (углы поворота θ и прогибы v)</label>' +
+      '<label class="beam-check"><input type="checkbox" data-field="momentSide"' + (inp.momentSide !== 'compression' ? ' checked' : '') + ' data-check-value="tension"> Откладывать положительный M вниз (на растянутом волокне)</label>' +
+      fld('EJ', 'Жёсткость EJ (необязательно; пусто → результаты в долях 1/EJ)', '1') +
+      '</div>';
+    h += '<div class="form-actions"><button type="submit" class="btn btn-primary">' + ICONS.plus + 'Рассчитать</button>' +
+      '<button type="button" class="btn" data-action="reset">Пример sopromatu.net</button>' +
+      '<button type="button" class="btn" data-action="beam-example-task">Контрольная задача</button>' +
+      '<span class="form-note">Методика: sopromatu.net/beam/help/</span></div></div></form>';
+    return h;
+  }
+
   function refreshDynamicOptions() {
     if (state.solverId !== 'stoich') return;
     const r = E.REACTIONS[Number(state.inputs.reaction) || 0] || E.REACTIONS[0];
@@ -6045,12 +6291,17 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
   }
   function collectForm() {
     document.querySelectorAll('#solver-form [data-field]').forEach(el => {
-      state.inputs[el.dataset.field] = el.value;
+      if (el.type === 'checkbox') state.inputs[el.dataset.field] = el.checked
+        ? (el.dataset.checkValue || '1') : '0';
+      else state.inputs[el.dataset.field] = el.value;
     });
     state.drafts[state.subject + ':' + state.solverId] = Object.assign({}, state.inputs);
   }
   function runCurrentSolver() {
     collectForm();
+    if (state.solverMode === 'base' && state.solverId === 'beam-general' && window.BeamGeneral && window.BeamGeneral.buildInputs) {
+      state.inputs = window.BeamGeneral.buildInputs(state.inputs);
+    }
     try {
       state.result = (state.solverMode === 'formula' && window.runFormulaSolver)
         ? window.runFormulaSolver(state.solverId, state.inputs)
@@ -6069,6 +6320,10 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
   document.addEventListener('submit', e => {
     if (e.target && e.target.id === 'solver-form') { e.preventDefault(); runCurrentSolver(); }
     else if (e.target && e.target.id === 'ai-form') { e.preventDefault(); runAiLocal(); }
+  });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t && t.dataset && t.dataset.beamCount) { collectForm(); render(); }
   });
   document.addEventListener('input', e => {
     const t = e.target;
@@ -6162,6 +6417,20 @@ main { padding: 26px 32px 60px; max-width: 1180px; width: 100%; margin: 0 auto; 
       case 'topic': state.solverId = id;
         if (id && id[0] === 'f' && FORMULA_BY_ID[id]) state.solverMode = 'formula';
         state.inputs = Object.assign({}, state.drafts[state.subject + ':' + id] || currentSolver().defaults);
+        state.result = null; state.error = null; render(); break;
+      case 'beam-scheme': collectForm(); state.inputs.scheme = el.dataset.val;
+        if (el.dataset.val === 'simple' || el.dataset.val === 'fixed-left' || el.dataset.val === 'fixed-right') {
+          state.inputs.cLeft = ''; state.inputs.cRight = '';
+        }
+        if (el.dataset.val !== 'simple-left' && el.dataset.val !== 'double-overhang') state.inputs.cLeft = '';
+        if (el.dataset.val !== 'simple-right' && el.dataset.val !== 'double-overhang') state.inputs.cRight = '';
+        render(); break;
+      case 'beam-example-task':
+        state.inputs = Object.assign({}, currentSolver().defaults, {
+          scheme: 'simple-right', units: 'SI', L: '6', cLeft: '', cRight: '2', EJ: '',
+          nq: '1', nF: '2', nM: '1',
+          q1a: '0', q1b: '4', q1v: '3', F1x: '2', F1v: '-6', F2x: '6', F2v: '4', M1x: '4', M1v: '8'
+        });
         state.result = null; state.error = null; render(); break;
       case 'reset': state.inputs = Object.assign({}, currentSolver().defaults); state.result = null; state.error = null; render(); break;
       case 'save-result': if (state.result) saveToNotebook(state.result, 'solver', { subject: state.subject, id: state.solverId, defaults: Object.assign({}, state.inputs) }); break;
